@@ -1,6 +1,6 @@
 # Raster Optimizer for QGIS
 
-**Version 1.0.1.** The plugin brings the two batch tools of the Raster Optimizer desktop app into
+**Version 1.0.0.** The plugin brings the two batch tools of the Raster Optimizer desktop app into
 QGIS, running the same engine:
 
 | Tool | What it writes |
@@ -60,7 +60,7 @@ the free memory (for its log and planning); without it, it asks the operating sy
 
 1. Build the zip (see below), or take it from a release on GitHub.
 2. In QGIS: **Plugins › Manage and Install Plugins › Install from ZIP**, choose
-   `raster_optimizer-1.0.1.zip`, then **Install Plugin**.
+   `raster_optimizer-1.0.0.zip`, then **Install Plugin**.
 
 ## How it behaves inside QGIS
 
@@ -131,9 +131,11 @@ QT_QPA_PLATFORM=offscreen python qgis/tests/test_plugin_in_qgis.py <folder>
 
 - Fill in `email` in `metadata.txt` (the repository needs it).
 - Test on Windows with QGIS 3.44 LTR and QGIS 4.
-- Upload the zip. The repository scans every upload with Bandit and detect-secrets. On the 1.0.1
-  zip, Bandit finds no high or medium issue (10 low ones: `try`/`except`/`pass` and
-  `try`/`except`/`continue` in the engine), and detect-secrets finds nothing.
+- Upload the zip. The repository scans every upload with Bandit and detect-secrets (a finding of
+  any severity blocks the version) and runs a Qt 6 check. On the 1.0.0 zip, Bandit and
+  detect-secrets find nothing. Keep it that way: no bare
+  `except Exception: pass` or `continue` (log the exception instead), and write enums in full,
+  such as `QgsProcessing.SourceType.TypeRaster`.
 
 ## License
 

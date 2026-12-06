@@ -2,11 +2,15 @@
 """Output planning, parallel planning and system resources for the COG engine. Part of COGConverter (see cog.py).
 
 Runs inside the GDAL engine subprocess; ``gdal`` is injected by ``rasteropt.worker``."""
+import logging
 import os
 import sys
 
 from .cog_base import PARALLEL_MAX_RAW_MB
 from .common import drive_kind
+
+# Debug only: nothing is shown unless the host sets up logging.
+_log = logging.getLogger(__name__)
 
 gdal = None             # injected by rasteropt.worker inside the engine subprocess
 
@@ -81,8 +85,8 @@ class PlanMixin:
                 bps = max(1, gdal.GetDataTypeSize(ds.GetRasterBand(1).DataType) // 8)
                 raw[i] = ds.RasterXSize * ds.RasterYSize * ds.RasterCount * bps / 1048576.0
                 ds = None
-            except Exception:
-                continue
+            except Exception as exc:
+                _log.debug('raw size not read for %s: %s', paths[i], exc)
         return raw
 
     # ══════════════════════════════════════════════════════════════════════════
@@ -157,8 +161,8 @@ class PlanMixin:
             # GDAL's own count is what ALL_CPUS really uses (on Windows PCs
             # with more than 64 threads it may see only one processor group).
             cpu_count = min(cpu_count, gdal.GetNumCPUs()) or cpu_count
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug('gdal.GetNumCPUs() unavailable: %s', exc)
 
         # 1 - psutil
         try:
@@ -167,8 +171,8 @@ class PlanMixin:
             return (cpu_count,
                     int(vm.total / (1024 * 1024)),
                     int(vm.available / (1024 * 1024)))
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug('psutil RAM probe failed: %s', exc)
 
         # 2 - Windows API
         try:
@@ -193,8 +197,8 @@ class PlanMixin:
                 return (cpu_count,
                         int(stat.ullTotalPhys / (1024 * 1024)),
                         int(stat.ullAvailPhys / (1024 * 1024)))
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug('Windows RAM probe failed: %s', exc)
 
         # 3 - POSIX sysconf
         try:

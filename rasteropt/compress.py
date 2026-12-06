@@ -10,6 +10,7 @@ Two parts:
 Raster Optimizer additions: WebP compression, mode tag in result rows.
 """
 import concurrent.futures as cf
+import logging
 import os
 import sys
 import threading
@@ -21,6 +22,9 @@ from .common import (DTYPE_BYTES, IF_EXISTS_MODES, BufferedFeedback as _Buffered
                      file_size_bytes, fmt_bytes, fmt_time, gather_inputs, route_codec)
 
 gdal = None  # injected by rasteropt.worker inside the GDAL engine subprocess
+
+# Debug only: nothing is shown unless the host sets up logging.
+_log = logging.getLogger(__name__)
 
 COMPRESSIONS = ("DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP")
 LOSSY_COMPRESSIONS = ("JPEG", "WEBP")
@@ -928,8 +932,8 @@ class RasterCompressor:
                 bps = max(1, gdal.GetDataTypeSize(ds.GetRasterBand(1).DataType) // 8)
                 raw[i] = (ds.RasterXSize * ds.RasterYSize * ds.RasterCount * bps) / 1048576.0
                 ds = None
-            except Exception:
-                continue
+            except Exception as exc:
+                _log.debug('raw size not read for %s: %s', paths[i], exc)
         return raw
 
     @staticmethod

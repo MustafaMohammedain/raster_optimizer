@@ -6,9 +6,13 @@ hand to GDAL and ``compare`` it with the file GDAL wrote, before that file
 replaces an existing output.  A failed check fails the file instead of
 silently delivering a raster that lost bands, georeferencing or NoData.
 """
+import logging
 import math
 
 gdal = None     # injected by rasteropt.worker
+
+# Debug only: nothing is shown unless the host sets up logging.
+_log = logging.getLogger(__name__)
 
 
 def snapshot(ds):
@@ -93,8 +97,8 @@ def compare(expected, path, alpha_to_mask=False):
                 if not a.IsSame(b, ["IGNORE_DATA_AXIS_TO_SRS_AXIS_MAPPING=YES",
                                     "CRITERION=EQUIVALENT_EXCEPT_AXIS_ORDER_GEOGCRS"]):
                     warnings.append("coordinate system is written differently - check it")
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.debug('coordinate systems not compared: %s', exc)
         if expected["gt"] and not got["gt"]:
             errors.append("georeferencing (geotransform) was lost")
         elif expected["gt"] and got["gt"] and not all(

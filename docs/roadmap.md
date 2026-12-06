@@ -12,7 +12,7 @@ item or to suggest another.
   CSV result per file, for scripts and audits.
 - **Browser tests in the repository.** The interface checks used during development (batches,
   statuses, accessibility) packaged with their test-data generator, so contributors can run them.
-- **QGIS plugin on plugins.qgis.org.** Version 1.0.1 ([`qgis/`](../qgis/README.md)) has Optimize
+- **QGIS plugin on plugins.qgis.org.** Version 1.0.0 ([`qgis/`](../qgis/README.md)) has Optimize
   (COG) and Compress (GeoTIFF). Next: test it on Windows with QGIS 3.44 LTR and on QGIS 4, publish
   it, then add clipping and resampling, Inspect and the Codec Advisor.
 

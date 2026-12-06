@@ -20,11 +20,15 @@ Protocol lines written by a worker on stdout (one per line)::
 import ctypes
 import fnmatch
 import json
+import logging
 import os
 import sys
 import time
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+# Debug only: nothing is shown unless the host sets up logging.
+_log = logging.getLogger(__name__)
 
 DEFAULT_FILTER = "*.tif;*.tiff;*.img;*.asc;*.jp2;*.vrt"
 IF_EXISTS_MODES = ("overwrite", "skip", "rename")
@@ -246,8 +250,8 @@ def detect_system_resources():
         import psutil
         vm = psutil.virtual_memory()
         return cpus, int(vm.total / 1048576), int(vm.available / 1048576)
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.debug('psutil RAM probe failed: %s', exc)
     if os.name == "nt":
         try:
             class MEMORYSTATUSEX(ctypes.Structure):
@@ -266,8 +270,8 @@ def detect_system_resources():
             st.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
                 return cpus, int(st.ullTotalPhys / 1048576), int(st.ullAvailPhys / 1048576)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug('Windows RAM probe failed: %s', exc)
     try:
         page = os.sysconf("SC_PAGE_SIZE")
         return cpus, int(page * os.sysconf("SC_PHYS_PAGES") / 1048576), int(page * os.sysconf("SC_AVPHYS_PAGES") / 1048576)
@@ -333,8 +337,8 @@ def reconfigure_utf8():
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug('stream not switched to UTF-8: %s', exc)
 
 
 # ── worker -> server feedback protocol ────────────────────────────────────────

@@ -27,17 +27,17 @@ FOLDER_TYPES = ", ".join(p.lstrip("*") for p in DEFAULT_FILTER.split(";") if p) 
 def raster_type():
     """The raster layer type, in QGIS 3.36+ spelling when it exists."""
     pst = getattr(Qgis, "ProcessingSourceType", None)
-    return pst.Raster if pst is not None else QgsProcessing.TypeRaster
+    return pst.Raster if pst is not None else QgsProcessing.SourceType.TypeRaster
 
 
 def integer_type():
     pnt = getattr(Qgis, "ProcessingNumberParameterType", None)
-    return pnt.Integer if pnt is not None else QgsProcessingParameterNumber.Integer
+    return pnt.Integer if pnt is not None else QgsProcessingParameterNumber.Type.Integer
 
 
 def folder_behavior():
     pfb = getattr(Qgis, "ProcessingFileParameterBehavior", None)
-    return pfb.Folder if pfb is not None else QgsProcessingParameterFile.Folder
+    return pfb.Folder if pfb is not None else QgsProcessingParameterFile.Behavior.Folder
 
 
 def advanced(param):

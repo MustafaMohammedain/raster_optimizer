@@ -10,6 +10,7 @@ warp for pixel-size resampling, vector clip masks and black-border masking.
 Raster Optimizer additions: "same folder as input" output, WebP
 compression, and size-savings telemetry in every result row.
 """
+import logging
 import os
 import sys
 import threading
@@ -26,6 +27,9 @@ from .cog_plan import PlanMixin
 from .common import (BufferedFeedback as _BufferedFeedback, compute_savings,
                      file_size_bytes, fmt_bytes, gather_inputs, route_codec)
 from .compress import replace_output, resolve_predictor
+
+# Debug only: nothing is shown unless the host sets up logging.
+_log = logging.getLogger(__name__)
 
 gdal = None             # injected by rasteropt.worker inside the engine subprocess
 
@@ -508,8 +512,8 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
                                   'tiles' if bx < width else 'strips', bx, by,
                                   ims.get('INTERLEAVE', '?'), ims.get('COMPRESSION', 'none'),
                                   kind(input_path), kind(output_folder)))
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug('layout line skipped for %s: %s', input_path, exc)
 
         # ── cache size for this raster (auto mode only) ───────────────────────
         # Set before the clip: its warp also writes through the block cache.
