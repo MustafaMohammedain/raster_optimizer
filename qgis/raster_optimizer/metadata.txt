@@ -1,0 +1,31 @@
+[general]
+name=Raster Optimizer
+qgisMinimumVersion=3.34
+qgisMaximumVersion=3.99
+description=Cloud Optimized GeoTIFFs and compressed GeoTIFFs, each output checked against its source.
+about=Raster Optimizer makes heavy rasters, such as high-resolution imagery, orthomosaics and DEMs,
+    fast and compact. It adds two tools, in the Processing Toolbox, in the Plugins toolbar and under
+    Raster > Raster Optimizer. Optimize (COG) writes Cloud Optimized GeoTIFFs: tiled and with
+    overviews, they draw quickly at any zoom and stream from cloud storage. Compress (GeoTIFF) writes
+    smaller GeoTIFFs, lossless or lossy, with exact codec levels and TIFF predictor. Auto-route picks a
+    codec for each raster (orthophotos, DEMs, palette and 1-bit maps, RGB + NIR). Each output is
+    written to a temporary file and compared with its source (size, bands, data type, coordinate
+    system, geotransform, NoData) before it is saved; inputs are never overwritten. Uses the GDAL that
+    ships with QGIS; ZSTD and WebP are offered when that build has them. The engine is shared with the
+    Raster Optimizer desktop app. Developed with the help of AI coding tools. All code was reviewed
+    and tested, and is maintained, by the author.
+version=1.0.0
+author=Mustafa Mohammedain
+email=
+homepage=https://github.com/MustafaMohammedain/raster_optimizer/tree/main/qgis
+repository=https://github.com/MustafaMohammedain/raster_optimizer
+tracker=https://github.com/MustafaMohammedain/raster_optimizer/issues
+category=Raster
+hasProcessingProvider=yes
+tags=cog,cloud optimized geotiff,geotiff,compression,overviews,raster,gdal,orthophoto,dem,processing
+icon=icon.png
+experimental=False
+deprecated=False
+changelog=1.0.0 (2026-12-06) First public release, together with the Raster Optimizer 1.0.0 desktop
+    app. Two tools, Optimize (COG) and Compress (GeoTIFF), in the Processing Toolbox, in the Plugins
+    toolbar (one button whose menu opens either tool) and under Raster > Raster Optimizer.

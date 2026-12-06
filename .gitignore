@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Raster Optimizer temporary outputs (left behind only if the engine process is killed)
+.*.ro_tmp_*
+.*.rc_tmp_*
+
+# Local folders that are not part of the published project
+Sources/
+_backup/
+_to_delete/
+_notes/
+
+# Built QGIS plugin packages (python qgis/build_plugin.py)
+dist/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store

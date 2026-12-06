@@ -1,0 +1,11 @@
+# Text files are stored with LF line endings; Git checks them out with your platform's endings.
+* text=auto
+
+# Binary files: never touch their bytes
+*.png binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.tif binary
+*.zip binary

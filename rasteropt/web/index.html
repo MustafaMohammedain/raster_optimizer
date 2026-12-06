@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#e4eaec">
+<title>Raster Optimizer</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/web/app.css?v=__RO_BUILD__">
+</head>
+<body class="no-phelp">
+
+<header class="topbar">
+  <div class="brand">
+    <img src="/web/icon.svg?v=__RO_BUILD__" alt="" width="28" height="28">
+    <span>Raster Optimizer</span>
+  </div>
+
+  <nav class="modes" role="tablist" aria-label="Workspace">
+    <button class="nav-btn on" role="tab" aria-selected="true" data-view="optimize">
+      <svg class="mod-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 16.5 A4 4 0 0 1 6.5 9.1 A5.5 5.5 0 0 1 17.3 9.3 A4 4 0 0 1 19.8 16.5" fill="none" stroke="var(--mod-silver)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><g fill="var(--mod-red)"><rect x="7.6" y="12.2" width="3.7" height="3.7" rx="0.9"/><rect x="12.7" y="12.2" width="3.7" height="3.7" rx="0.9"/><rect x="7.6" y="17.3" width="3.7" height="3.7" rx="0.9"/><rect x="12.7" y="17.3" width="3.7" height="3.7" rx="0.9"/></g></svg>
+      <span>Optimize</span>
+      <span class="nav-tip" role="tooltip"><b>Create Cloud Optimized GeoTIFF</b>Internally tiled COG with overview pyramids, resampling &amp; vector clip masks.</span>
+    </button>
+    <button class="nav-btn" role="tab" aria-selected="false" data-view="compress">
+      <svg class="mod-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.2 H20 M4 13.8 H20" fill="none" stroke="var(--mod-silver)" stroke-width="2.1" stroke-linecap="round"/><path d="M12 2.5 V7.2 M9 4.7 L12 7.5 L15 4.7 M12 21.5 V16.8 M9 19.3 L12 16.5 L15 19.3" fill="none" stroke="var(--mod-red)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Compress</span>
+      <span class="nav-tip" role="tooltip"><b>Compress GeoTIFF</b>Shrink GeoTIFFs with exact compression levels, TIFF predictors &amp; optional tiling.</span>
+    </button>
+    <button class="nav-btn" role="tab" aria-selected="false" data-view="inspect">
+      <svg class="mod-i" viewBox="0 0 24 24" aria-hidden="true"><g fill="var(--mod-silver)"><rect x="3.5" y="3.5" width="4.8" height="4.8" rx="1.2"/><rect x="9.8" y="3.5" width="4.8" height="4.8" rx="1.2"/><rect x="3.5" y="9.8" width="4.8" height="4.8" rx="1.2"/></g><circle cx="14.2" cy="14.2" r="4.4" fill="none" stroke="var(--mod-red)" stroke-width="2.1"/><path d="M17.5 17.5 L20.8 20.8" fill="none" stroke="var(--mod-red)" stroke-width="2.3" stroke-linecap="round"/></svg>
+      <span>Inspect</span>
+      <span class="nav-count" id="navInspCount"></span>
+      <span class="nav-tip" role="tooltip"><b>Inspect Raster Properties</b>Check CRS, extent, storage efficiency, band stats, quick-look preview &amp; COG compliance.</span>
+    </button>
+    <button class="nav-btn" role="tab" aria-selected="false" data-view="advisor">
+      <svg class="mod-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="12.5" width="3.8" height="7.5" rx="1.2" fill="var(--mod-silver)"/><rect x="10.1" y="4.5" width="3.8" height="15.5" rx="1.2" fill="var(--mod-red)"/><rect x="16.2" y="9.5" width="3.8" height="10.5" rx="1.2" fill="var(--mod-silver)"/></svg>
+      <span>Advisor</span>
+      <span class="nav-tip" role="tooltip"><b>Codec Advisor &amp; Read Speed</b>Test codecs on a sample window to pick the best setting, or measure disk read speed.</span>
+    </button>
+  </nav>
+
+  <div class="tb-right">
+  <button class="eng" id="btnEngine" type="button" title="Select or install a GDAL Python environment">
+    <span class="dot" aria-hidden="true"></span>
+    <span id="engLabel">Detecting GDAL&hellip;</span>
+  </button>
+
+  <button class="tb-btn phelp-toggle" id="btnParamHelp" type="button" aria-pressed="false" title="Show or hide inline parameter help badges">
+    <span class="qbadge" aria-hidden="true">
+      <svg viewBox="0 0 16 16"><path d="M5.95 5.95C5.95 4.7 6.85 3.9 8.05 3.9c1.25 0 2.15.8 2.15 1.95 0 1-.75 1.6-1.45 2.1-.5.35-.7.7-.7 1.4"/><circle cx="8.05" cy="11.95" r="1.05" fill="currentColor" stroke="none"/></svg>
+    </span>
+    <span class="tb-lbl">Param help</span>
+  </button>
+
+  <button class="tb-btn set-btn" id="btnSettings" type="button" title="Advanced processing, container &amp; notification settings" aria-label="Settings">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <span class="tb-lbl">Settings</span>
+    <i class="set-dot" id="settingsDot" hidden></i>
+  </button>
+
+  <button class="btn icon ghost" id="btnHelp" type="button" title="User guide (F1)" aria-label="User guide">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 5.5V20"/></svg>
+  </button>
+  <button class="btn icon ghost" id="btnTheme" type="button" title="Theme" aria-label="Theme"></button>
+  <button class="btn icon ghost" id="btnQuit" type="button" title="Close Raster Optimizer" aria-label="Close Raster Optimizer">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M7.2 6.3a7.5 7.5 0 1 0 9.6 0"/></svg>
+  </button>
+  </div>
+</header>
+
+<div class="banner" id="engBanner" hidden></div>
+
+<!-- ═══════════════ OPTIMIZE & COMPRESS: raster table | configure | batch bar ═══════════════ -->
+<main id="viewWork" class="work">
+
+  <section class="stage" aria-label="Rasters, results and log">
+    <div class="utabs">
+      <div class="utab-list" role="tablist" aria-label="Batch">
+        <button class="on" role="tab" id="tabSetup" aria-controls="paneSetup" aria-selected="true" data-tab="setup">
+          Rasters <span class="cnt" id="qCount"></span>
+        </button>
+        <button role="tab" id="tabResults" aria-controls="paneResults" aria-selected="false" data-tab="results">
+          Results <span class="cnt" id="rCount"></span>
+        </button>
+        <button role="tab" id="tabLog" aria-controls="paneLog" aria-selected="false" data-tab="log">
+          Log
+        </button>
+      </div>
+
+      <span class="status-tag" id="stateBadge" role="status"><i class="sdot"></i><span>Ready</span></span>
+      <div class="spacer"></div>
+
+      <div class="tools" id="queueTools">
+        <button class="btn sm" id="btnAddFiles" type="button" title="Add raster files (Ctrl+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add files</span></button>
+        <button class="btn sm" id="btnAddFolder" type="button" title="Add a folder (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Add folder</span></button>
+        <button class="btn sm ghost" id="btnPaste" type="button" title="Paste file or folder paths (Ctrl+V)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9z"/><path d="M7 4.5H5v16.5h14V4.5h-2"/></svg><span>Paste paths</span></button>
+        <button class="btn sm icon ghost" id="btnClear" type="button" title="Remove all rasters from the list" aria-label="Remove all rasters from the list" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+      </div>
+      <button class="btn sm drawer-btn" id="btnDrawer" type="button" aria-controls="recipePanel" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span id="drawerLbl">Configure</span></button>
+
+      <div class="tools" id="resTools" style="display:none">
+        <button class="btn sm" id="btnExportReport" type="button" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><span>Export HTML Report</span></button>
+        <button class="btn sm" id="btnInspectOut" type="button" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><span>Inspect all</span></button>
+        <button class="btn sm icon ghost" id="btnCopyLog" type="button" title="Copy log" aria-label="Copy log"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9z"/><path d="M5 15H4V4h11v1"/></svg></button>
+        <button class="btn sm icon ghost" id="btnSaveLog" type="button" title="Download log" aria-label="Download log"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
+        <button class="btn sm icon ghost" id="btnClearLog" type="button" title="Clear log" aria-label="Clear log"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+      </div>
+    </div>
+
+    <div class="ws-body">
+      <div class="pane setup-pane" id="paneSetup" role="tabpanel" aria-labelledby="tabSetup">
+        <div class="scan" id="scanOpts" style="display:none">
+      <div class="row" style="justify-content:space-between">
+        <span class="lbl">Folder scan</span>
+        <label class="switch inline"><input type="checkbox" data-k="recursive"><span class="track"></span>Subfolders</label>
+      </div>
+      <input class="mono sm-in" data-k="folder_filter" title="Wildcards separated by ;" aria-label="File filter for folders" spellcheck="false" autocomplete="off">
+    </div>
+
+        <div class="qhead" id="queueHead" aria-hidden="true" hidden>
+          <span></span><span>Raster</span><span>Size and type</span><span class="r">File size</span><span>Output plan</span><span>Status</span><span></span>
+        </div>
+        <div class="q-list" id="fileList" role="list" aria-label="Rasters in this batch"></div>
+
+        <div class="drop-zone" id="dropZone" hidden>
+          <span id="dropZoneTxt">Drop more rasters or folders here to add them</span>
+          <button class="btn sm" id="btnDryRun" type="button">Sample Dry-Run</button>
+        </div>
+        <section class="sum-strip" id="sumStrip" aria-label="Batch summary" hidden>
+          <div class="sum-tile"><span>Input</span><b id="sumIn"></b><small id="sumInSub"></small></div>
+          <div class="sum-tile" id="sumOutTile"><span>Estimated output</span><b id="sumOut"></b><small id="sumOutSub"></small></div>
+          <div class="sum-tile" id="sumSaveTile"><span>Saving</span><b id="sumSave"></b><small id="sumSaveSub"></small></div>
+          <div class="sum-tile" id="sumDiskTile"><span class="sum-lbl">Disk Budget<button type="button" class="phelp" data-help="dryrun" aria-label="About Disk Budget and Dry-Run">?</button></span><b id="sumDisk"></b><small id="sumDiskSub"></small></div>
+        </section>
+
+        <div class="q-empty" id="queueEmpty">
+          <img class="qe-mark" src="/web/icon.svg?v=__RO_BUILD__" alt="" width="64" height="64">
+          <h2>Add rasters to start a batch</h2>
+          <p>Drop GeoTIFF, Erdas IMG or ASCII grid files, or whole folders, anywhere in this window. You can also paste paths with Ctrl+V.</p>
+          <div class="row qe-acts">
+            <button class="btn primary" id="emAddFiles" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add files</span></button>
+            <button class="btn" id="emAddFolder" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Add folder</span></button>
+            <button class="btn ghost" id="emPaste" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9z"/><path d="M7 4.5H5v16.5h14V4.5h-2"/></svg><span>Paste paths</span></button>
+          </div>
+          <p class="qe-note">Your source files are only read. Each output is written to a new file and checked against its source before it is saved.</p>
+        </div>
+
+        <div class="q-foot" id="queueFoot">
+          <span id="filesTotal"></span>
+          <span class="fdir" id="filesDir"></span>
+        </div>
+      </div>
+
+      <!-- RESULTS PANE -->
+      <div class="pane" id="paneResults" role="tabpanel" aria-labelledby="tabResults" style="display:none"></div>
+
+      <!-- LOG PANE -->
+      <div class="pane" id="paneLog" role="tabpanel" aria-labelledby="tabLog" style="display:none">
+        <pre class="log" id="log" role="log" tabindex="0" aria-label="Batch log"></pre>
+      </div>
+    </div>
+  </section>
+
+  <aside class="recipe" id="recipePanel" aria-label="Configure and output">
+    <div class="recipe-scroll">
+      <section class="rsec" aria-labelledby="hRecipe">
+        <div class="rsec-h">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+          <h2 class="rsec-title" id="hRecipe">Configure</h2>
+          <span class="fstate" id="fmtState"></span>
+          <button class="btn-link" id="btnSaveRecipe" type="button" title="Save current settings as a custom preset">+ Save</button>
+          <button class="btn sm icon ghost drawer-x" id="btnDrawerClose" type="button" title="Close (Esc)" aria-label="Close Configure"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
+
+        <section class="out-card" id="secOutput" aria-labelledby="hOutput">
+          <div class="dock-head">
+            <h3 class="out-title" id="hOutput">Output &amp; Run</h3>
+            <label class="switch inline"><input type="checkbox" data-k="same_folder"><span class="track"></span>Same folder</label>
+          </div>
+          <div class="field" id="rowOutFolder">
+            <label class="plbl" for="f_output_folder"><span>Output folder</span><button type="button" class="phelp" data-help="output_folder" aria-label="About Output folder">?</button></label>
+            <div class="row">
+              <input class="grow mono sm-in" id="f_output_folder" data-k="output_folder" placeholder="Choose a folder for the new files&hellip;" spellcheck="false" autocomplete="off">
+              <button class="btn sm icon" id="btnPickOut" type="button" title="Browse output folder" aria-label="Browse output folder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+              <button class="btn sm icon ghost" id="btnOpenOut" type="button" title="Open in Explorer" aria-label="Open output folder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
+            </div>
+          </div>
+          <div class="dock-sfx-row">
+            <div class="field" style="width:116px;flex:none">
+              <label class="plbl" for="f_output_suffix"><span>Suffix</span><button type="button" class="phelp" data-help="suffix" aria-label="About Suffix">?</button></label>
+              <input id="f_output_suffix" class="mono sm-in" data-k="output_suffix" placeholder="_COG" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="field grow">
+              <label class="plbl" for="f_if_exists"><span>If exists</span><button type="button" class="phelp" data-help="if_exists" aria-label="About If exists">?</button></label>
+              <select id="f_if_exists" class="sm-sel" data-k="if_exists">
+                <option value="overwrite">Overwrite existing</option>
+                <option value="skip">Skip existing</option>
+                <option value="rename">Auto-rename (_2)</option>
+              </select>
+            </div>
+          </div>
+          <div class="name-prev" id="namePreview" title="Preview of resolved output filename"></div>
+        </section>
+
+        <div class="plbl preset-lbl" id="lblPresets"><span>Presets</span><button type="button" class="phelp" data-help="presets" aria-label="About presets">?</button></div>
+        <div class="preset-grid" id="presetRail" role="group" aria-labelledby="lblPresets">
+          <button class="ppill auto-pill" id="btnAutoRoute" type="button" aria-pressed="false" title="Auto-route: a codec for each raster, by its data type">
+            <svg class="mod-i" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7H7l9 10h2.5" stroke="var(--mod-silver)"/><path d="M3.5 17H7l2.6-2.9M13.4 9.9 16 7h2.5" stroke="var(--mod-silver)"/><path d="M18 4.5 20.5 7 18 9.5M18 14.5 20.5 17 18 19.5" stroke="var(--mod-red)"/></g></svg>
+            <b>Auto-route</b><small>Mix by data type</small>
+          </button>
+          <button class="ppill" type="button" data-preset="ortho" title="RGB ortho: JPEG, 512 px tiles">
+            <svg class="mod-i" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5" stroke="var(--mod-silver)"/><circle cx="8.5" cy="9.5" r="1.9" fill="var(--mod-red)" stroke="none"/><path d="M4.5 17.5 9.5 12.5l3.5 3.5 2.5-2.5 3.5 3.5" stroke="var(--mod-red)"/></g></svg>
+            <b>RGB Ortho</b><small>JPEG · 512 px</small>
+          </button>
+          <button class="ppill" type="button" data-preset="dem" title="DEM / DSM: lossless, float predictor">
+            <svg class="mod-i" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 19.5 9.5 7.5l3.9 6.6" stroke="var(--mod-silver)"/><path d="M2.5 19.5h19" stroke="var(--mod-silver)"/><path d="M10.6 19.5 15.6 12l5.9 7.5z" fill="var(--mod-red)" stroke="var(--mod-red)" stroke-width="1.2"/></g></svg>
+            <b>DEM&nbsp;/ DSM</b><small><span id="preDemSub">ZSTD · Float P3</span></small>
+          </button>
+          <button class="ppill" type="button" data-preset="thematic" title="Thematic: DEFLATE, 256 px tiles">
+            <svg class="mod-i" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3.5 7.5 12 12l8.5-4.5z" fill="var(--mod-red)" stroke="var(--mod-red)" stroke-width="1.2"/><path d="m3.5 12 8.5 4.5 8.5-4.5M3.5 16 12 20.5l8.5-4.5" stroke="var(--mod-silver)"/></g></svg>
+            <b>Thematic</b><small>Thematic maps: DEFLATE, 256 px tiles</small>
+          </button>
+          <button class="ppill" type="button" data-preset="archive" title="Max archive: DEFLATE 9, 512 px tiles">
+            <svg class="mod-i" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5.5" rx="1.4" fill="var(--mod-red)" stroke="none"/><path d="M5 11.5v7A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-7M10 14.5h4" stroke="var(--mod-silver)"/></g></svg>
+            <b>Max Archive</b><small>DEFLATE 9 · 512 px</small>
+          </button>
+        </div>
+        <div class="recipe-inline" id="recipeRow" hidden></div>
+        <div class="auto-banner" id="autoRouteBanner" hidden>
+          <div>
+            <b>Auto-route active</b>
+            <span>RGB / RGBA &rarr; JPEG &middot; Float DEM &rarr; ZSTD (P3) &middot; Palette / 1-bit &rarr; DEFLATE &middot; others (incl. RGB+NIR) &rarr; ZSTD</span>
+          </div>
+          <button class="btn sm" id="btnDisableAutoRoute" type="button">Manual</button>
+        </div>
+      </section>
+
+      <!-- 2. COMPRESSION CARD -->
+          <details class="pcard fold-card" id="cardComp" data-fold="comp">
+            <summary>
+              <svg class="i echev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+              <span class="fold-title">Compression</span>
+              <button type="button" class="phelp" data-help="compression" aria-label="About Compression">?</button>
+              <span class="fold-val" id="compFoldVal"></span>
+            </summary>
+            <div class="pcard-b">
+
+              <div class="field" id="rowCodec">
+                <label class="plbl"><span>Codec</span></label>
+                <div class="seg codec-seg" id="segComp" role="radiogroup" aria-label="Compression algorithm">
+                  <button type="button" data-v="DEFLATE"><b>DEFLATE</b></button>
+                  <button type="button" data-v="ZSTD" id="btnCompZstd"><b>ZSTD</b></button>
+                  <button type="button" data-v="LZW"><b>LZW</b></button>
+                  <button type="button" data-v="JPEG"><b>JPEG</b></button>
+                  <button type="button" data-v="WEBP" id="btnCompWebp"><b>WebP</b></button>
+                </div>
+              </div>
+
+              <div class="comp-grid">
+                <div class="field" id="rowEffort">
+                  <label class="plbl"><span>Compression level</span><button type="button" class="phelp" data-help="effort" aria-label="About Compression level">?</button></label>
+                  <div class="seg" id="segEffort" role="radiogroup" aria-label="Compression level">
+                    <button type="button" data-v="fast"><b>Fast</b></button>
+                    <button type="button" data-v="balanced"><b>Balanced</b></button>
+                    <button type="button" data-v="max"><b>Smallest</b></button>
+                  </div>
+                </div>
+
+                <div class="field" id="rowZlevel">
+                  <div class="slider-top">
+                    <label class="plbl" for="f_zlevel"><span>DEFLATE level</span><button type="button" class="phelp" data-help="zlevel" aria-label="About DEFLATE level">?</button></label>
+                    <div class="chips" id="zlevelChips">
+                      <button type="button" data-val="1">1</button>
+                      <button type="button" data-val="6">6</button>
+                      <button type="button" data-val="9">9</button>
+                    </div>
+                    <span class="mono qnum" id="zlevelVal">6</span>
+                  </div>
+                  <input id="f_zlevel" type="range" min="1" max="9" step="1" data-k="zlevel">
+                </div>
+
+                <div class="field" id="rowZstdLevel">
+                  <div class="slider-top">
+                    <label class="plbl" for="f_zstd_level"><span>ZSTD level</span><button type="button" class="phelp" data-help="zstd_level" aria-label="About ZSTD level">?</button></label>
+                    <div class="chips" id="zstdChips">
+                      <button type="button" data-val="3">3</button>
+                      <button type="button" data-val="6">6</button>
+                      <button type="button" data-val="12">12</button>
+                      <button type="button" data-val="18">18</button>
+                    </div>
+                    <span class="mono qnum" id="zstdVal">6</span>
+                  </div>
+                  <input id="f_zstd_level" type="range" min="1" max="22" step="1" data-k="zstd_level">
+                </div>
+
+                <div class="field" id="rowQuality">
+                  <div class="slider-top">
+                    <label class="plbl" for="f_jpeg_quality"><span id="lblQuality">JPEG quality</span><button type="button" class="phelp" data-help="quality" aria-label="About Quality">?</button></label>
+                    <div class="chips" id="jqChips">
+                      <button type="button" data-val="75">75</button>
+                      <button type="button" data-val="80">80</button>
+                      <button type="button" data-val="85">85</button>
+                      <button type="button" data-val="92">92</button>
+                    </div>
+                    <span class="mono qnum" id="jqVal">80</span>
+                  </div>
+                  <input id="f_jpeg_quality" type="range" min="40" max="100" step="1" data-k="jpeg_quality">
+                </div>
+
+                <div class="field" id="rowPredictor">
+                  <div class="lbl-row">
+                    <label class="plbl" for="f_predictor"><span>Predictor</span><button type="button" class="phelp" data-help="predictor" aria-label="About Predictor">?</button></label>
+                    <span class="whisper" id="predWhisper"></span>
+                  </div>
+                  <select id="f_predictor" data-k="predictor">
+                    <option value="auto">Auto (recommended)</option>
+                    <option value="1">1 &mdash; None (palette)</option>
+                    <option value="2">2 &mdash; Horizontal (Int / RGB)</option>
+                    <option value="3">3 &mdash; Float (DEM / DSM)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          
+      <!-- 3A. TILING & OVERVIEWS (OPTIMIZE / COG MODE) -->
+          <details class="pcard fold-card" id="cardTileCog" data-fold="tile">
+            <summary>
+              <svg class="i echev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+              <span class="fold-title">Tiling &amp; Overviews</span>
+              <button type="button" class="phelp" data-help="blocksize" aria-label="About Tiling and Overviews">?</button>
+              <span class="fold-val" id="tileFoldVal"></span>
+            </summary>
+            <div class="pcard-b tile-grid">
+              <div class="field">
+                <label class="plbl" for="f_blocksize"><span>Tile size</span><button type="button" class="phelp" data-help="blocksize" aria-label="About Tile size">?</button></label>
+                <select id="f_blocksize" data-k="blocksize">
+                  <option value="256">256 &times; 256 px (thematic / web)</option>
+                  <option value="512">512 &times; 512 px (recommended)</option>
+                  <option value="1024">1024 &times; 1024 px (large ortho)</option>
+                  <option value="2048">2048 &times; 2048 px (very large)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <div class="lbl-row">
+                  <label class="plbl" for="chkOverviews"><span>Build overview pyramids</span><button type="button" class="phelp" data-help="overviews" aria-label="About Overview pyramids">?</button></label>
+                  <label class="switch"><input id="chkOverviews" type="checkbox" data-k="overviews"><span class="track"></span></label>
+                </div>
+                <div id="rowOvrResamp" class="ovr-inline">
+                  <select id="f_resampling" data-k="resampling" aria-label="Overview resampling">
+                    <option value="AUTO">Resampling: Auto (Avg / Near)</option>
+                    <option value="AVERAGE">Average &mdash; imagery &amp; DEM</option>
+                    <option value="NEAREST">Nearest &mdash; thematic</option>
+                    <option value="BILINEAR">Bilinear &mdash; smooth</option>
+                    <option value="CUBIC">Cubic &mdash; sharp</option>
+                  </select>
+                  <span class="whisper" id="ovrWhisper"></span>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          
+      <!-- 3B. TILING & OVERVIEWS (COMPRESS / GEOTIFF MODE — COLLAPSED & OFF BY DEFAULT) -->
+          <details class="pcard fold-card" id="foldTiling" data-fold="ctile" hidden>
+            <summary>
+              <svg class="i echev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+              <span class="fold-title">Tiling &amp; Overviews</span>
+              <button type="button" class="phelp" data-help="tiled" aria-label="About Tiling and Overviews">?</button>
+              <span class="fold-val" id="compTileBadge">Off</span>
+            </summary>
+            <div class="pcard-b tile-grid">
+              <div class="field">
+                <div class="lbl-row">
+                  <label class="plbl" for="chkCompTiled"><span>Internal tiling</span><button type="button" class="phelp" data-help="tiled" aria-label="About Internal tiling">?</button></label>
+                  <label class="switch"><input id="chkCompTiled" type="checkbox" data-k="compress_tiled"><span class="track"></span></label>
+                </div>
+                <div id="rowCompBlock">
+                  <select id="f_comp_blocksize" data-k="compress_blocksize" aria-label="Compress tile size">
+                    <option value="256">256 &times; 256 px</option>
+                    <option value="512">512 &times; 512 px (recommended)</option>
+                    <option value="1024">1024 &times; 1024 px</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field">
+                <div class="lbl-row">
+                  <label class="plbl" for="chkCompOverviews"><span>Build overview pyramids</span><button type="button" class="phelp" data-help="overviews" aria-label="About Overview pyramids">?</button></label>
+                  <label class="switch"><input id="chkCompOverviews" type="checkbox" data-k="compress_overviews"><span class="track"></span></label>
+                </div>
+                <div id="rowCompOvrResamp" class="ovr-inline">
+                  <select id="f_comp_resampling" data-k="compress_resampling" aria-label="Compress overview resampling">
+                    <option value="AUTO">Resampling: Auto (Avg / Near)</option>
+                    <option value="AVERAGE">Average &mdash; imagery &amp; DEM</option>
+                    <option value="NEAREST">Nearest &mdash; thematic</option>
+                    <option value="BILINEAR">Bilinear &mdash; smooth</option>
+                    <option value="CUBIC">Cubic &mdash; sharp</option>
+                  </select>
+                  <span class="whisper" id="compOvrWhisper"></span>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          
+      <!-- 4. COMPACT 1-ROW TRANSFORMS CARD (OPTIMIZE ONLY) -->
+          <details class="pcard fold-card trans-card" id="cardTransforms" data-fold="trans">
+            <summary>
+              <svg class="i echev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+              <span class="fold-title">Transforms</span>
+              <span class="fold-val" id="transFoldVal">None</span>
+            </summary>
+            <div class="pcard-b trans-body">
+            <div class="trans-strip">
+              <div class="trans-toggles">
+                <div class="ttog">
+                  <label class="switch inline"><input id="chkResamp" type="checkbox" data-k="pixel_size_enabled"><span class="track"></span><span>Resample pixel size</span></label>
+                  <button type="button" class="phelp" data-help="resample" aria-label="About Resample pixel size">?</button>
+                </div>
+                <div class="ttog">
+                  <label class="switch inline"><input id="chkClip" type="checkbox" data-k="clip_enabled"><span class="track"></span><span>Clip mask</span></label>
+                  <button type="button" class="phelp" data-help="clip" aria-label="About Clip mask">?</button>
+                </div>
+                <div class="ttog">
+                  <label class="switch inline"><input id="chkMaskBlack" type="checkbox" data-k="mask_black"><span class="track"></span><span>Mask black border</span></label>
+                  <button type="button" class="phelp" data-help="mask_black" aria-label="About Mask black border">?</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="trans-panels" id="transPanels" hidden>
+              <!-- Resample sub-panel -->
+              <div id="resampBody" class="tpanel" hidden>
+                                <div class="row">
+                  <div class="nin"><input id="f_pixel_size" type="number" step="any" min="0" data-k="pixel_size" placeholder="0.10"><span id="resampUnits"></span></div>
+                  <select class="grow" id="f_pixel_resampling" data-k="pixel_resampling" aria-label="Resampling method">
+                    <option value="AUTO">Auto (recommended)</option>
+                    <option value="AVERAGE">Average (downsample)</option>
+                    <option value="BILINEAR">Bilinear</option>
+                    <option value="CUBIC">Cubic</option>
+                    <option value="CUBICSPLINE">Cubic spline</option>
+                    <option value="LANCZOS">Lanczos</option>
+                    <option value="NEAREST">Nearest (thematic)</option>
+                    <option value="MODE">Mode (thematic)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Clip sub-panel (clean vector picker + bounds alert + collapsed Advanced) -->
+              <div id="clipBody" class="tpanel" hidden>
+                                <div class="row">
+                  <input class="grow mono sm-in" id="f_clip_path" data-k="clip_path" placeholder="Polygon file (.gpkg, .shp, .kml, .geojson)" spellcheck="false" autocomplete="off">
+                  <button class="btn sm" id="btnPickClip" type="button">Browse</button>
+                </div>
+                <div class="field" id="clipLayerField" style="display:none">
+                  <label for="f_clip_layer">Layer</label>
+                  <select id="f_clip_layer" data-k="clip_layer"></select>
+                </div>
+                <div class="clip-meta" id="clipMeta"></div>
+                <div class="clip-bounds-bar" id="clipBoundsBar" hidden></div>
+
+                <details class="adv-sub" id="foldClipAdv">
+                  <summary>
+                    <svg class="i echev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                    <span>Advanced clip options</span>
+                    <span class="badge acc" id="clipAdvBadge" hidden>Custom</span>
+                  </summary>
+                  <div class="adv-sub-b">
+                    <div class="clip-opts-grid">
+                      <div class="field">
+                        <label class="plbl" for="f_clip_where"><span>Attribute filter (SQL)</span><button type="button" class="phelp" data-help="clip_where" aria-label="About SQL filter">?</button></label>
+                        <input id="f_clip_where" class="mono" data-k="clip_where" placeholder="e.g. phase = 2" spellcheck="false">
+                      </div>
+                      <div class="field">
+                        <label class="plbl" for="f_clip_mode"><span>Outside polygon</span><button type="button" class="phelp" data-help="clip_mode" aria-label="About Outside polygon">?</button></label>
+                        <select id="f_clip_mode" data-k="clip_mode">
+                          <option value="auto">Auto</option>
+                          <option value="alpha">Transparent (Alpha)</option>
+                          <option value="nodata">NoData value</option>
+                        </select>
+                      </div>
+                      <div class="field" id="clipNodataField">
+                        <label class="plbl" for="f_clip_nodata"><span>NoData value</span></label>
+                        <input id="f_clip_nodata" class="mono" data-k="clip_nodata" placeholder="Auto (e.g. -9999)">
+                      </div>
+                    </div>
+                    <div class="row" style="gap:16px">
+                      <label class="switch inline"><input type="checkbox" data-k="clip_crop"><span class="track"></span>Crop to polygon</label>
+                      <label class="switch inline"><input type="checkbox" data-k="clip_all_touched"><span class="track"></span>All touched pixels</label>
+                    </div>
+                  </div>
+                </details>
+              </div>
+
+              <!-- Mask black border note (only shown when enabled) -->
+              <div id="maskBlackBody" class="tpanel tpanel-note" hidden>
+                <span>Every pure-black <code>(0, 0, 0)</code> pixel becomes transparent: the black border around the image, and any pure-black pixel inside it.</span>
+              </div>
+            </div>
+            </div>
+          </details>
+
+
+
+    </div>
+  </aside>
+
+  <footer class="batchbar" aria-label="Run the batch">
+    <div class="bb-sum" id="telemetry">
+      <b id="bbTitle">No rasters yet</b>
+      <span id="bbDetail">Add files or folders to plan a batch.</span>
+    </div>
+    <div class="runprog" id="progBox" hidden>
+      <div class="pg-bars">
+        <span class="pg-l" id="lblStep">This file</span>
+        <div class="bar" id="barStep" role="progressbar" aria-labelledby="lblStep" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <b class="pg-n" id="stepPct">0%</b>
+        <span class="pg-l" id="lblAll">Batch</span>
+        <div class="bar all" id="barAll" role="progressbar" aria-labelledby="lblAll" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <b class="pg-n" id="progPct">0%</b>
+      </div>
+      <div class="pg-name"><b id="progName">Preparing batch&hellip;</b><span><span id="progFileNo"></span><span id="stageTxt">Starting</span></span></div>
+    </div>
+    <div class="runhint" id="runHint"></div>
+    <button class="qnext" id="btnQueue" type="button" hidden></button>
+    <button class="btn primary bigbtn" id="btnRun" type="button"></button>
+  </footer>
+</main>
+
+<!-- ═══════════════ WORKSPACE 3: 3-COLUMN INSPECT ═══════════════ -->
+<main id="viewInspect" class="tri" hidden>
+  <aside class="sidebar left-sb" aria-label="Inspected rasters">
+    <div class="panel-h">
+      <h2>Rasters</h2>
+      <div class="spacer"></div>
+      <button class="btn xs" id="btnInspAdd" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add</span></button>
+      <button class="btn xs ghost" id="btnInspPaste" type="button" title="Paste raster paths" aria-label="Paste raster paths"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9z"/><path d="M7 4.5H5v16.5h14V4.5h-2"/></svg></button>
+      <button class="btn xs ghost" id="btnInspClear" type="button" title="Clear list" aria-label="Clear list"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+    </div>
+    <div class="ilist" id="inspList"></div>
+  </aside>
+
+  <section class="stage">
+    <div class="idetail" id="inspDetail"></div>
+  </section>
+
+  <aside class="sidebar right-sb" aria-label="Quick-look preview and actions">
+    <div class="panel-h">
+      <h2>Quick-Look Preview</h2>
+      <span class="rhint" id="thumbSrcLbl"></span>
+    </div>
+    <div class="side-scroll" id="inspSide"></div>
+  </aside>
+</main>
+
+<!-- ═══════════════ WORKSPACE 4: 3-COLUMN ADVISOR ═══════════════ -->
+<main id="viewAdvisor" class="tri" hidden>
+  <aside class="sidebar left-sb" aria-label="Advisor setup">
+    <div class="panel-h">
+      <h2>Advisor setup</h2>
+    </div>
+    <div class="side-scroll">
+      <div class="ssec">
+        <div class="field">
+          <label class="plbl" for="b_path"><span>Raster to test</span><button type="button" class="phelp" data-help="advisor_file" aria-label="About test raster">?</button></label>
+          <div class="row">
+            <input class="grow mono sm-in" id="b_path" placeholder="Choose a raster&hellip;" spellcheck="false" autocomplete="off">
+            <button class="btn sm" id="btnBenchPick" type="button">Browse</button>
+          </div>
+          <div class="bquick" id="benchQuick"></div>
+        </div>
+
+        <div class="field">
+          <label class="plbl"><span>Test mode</span><button type="button" class="phelp" data-help="advisor_mode" aria-label="About Test mode">?</button></label>
+          <div class="seg" id="segBench" role="radiogroup">
+            <button type="button" class="on" data-v="trial"><b>Codec Advisor</b></button>
+            <button type="button" data-v="speed"><b>Read Speed</b></button>
+          </div>
+        </div>
+
+        <div id="benchTrialOpts" class="sub-fields">
+          <div class="field">
+            <label class="plbl" for="b_sample"><span>Sample window</span><button type="button" class="phelp" data-help="advisor_sample" aria-label="About Sample window">?</button></label>
+            <select id="b_sample">
+              <option value="2048">2048 &times; 2048 px (fast)</option>
+              <option value="4096" selected>4096 &times; 4096 px (balanced)</option>
+              <option value="8192">8192 &times; 8192 px (thorough)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="plbl" for="b_spread"><span>Sampling strategy</span><button type="button" class="phelp" data-help="advisor_spread" aria-label="About Sampling strategy">?</button></label>
+            <select id="b_spread">
+              <option value="center">Center window</option>
+              <option value="spread">5 windows across raster</option>
+            </select>
+          </div>
+          <p class="side-note">Tests DEFLATE, ZSTD, LZW, LERC, JPEG &amp; WebP on your raster and reports size, speed, and fidelity (PSNR, or the largest error).</p>
+        </div>
+
+        <div id="benchSpeedOpts" class="sub-fields" hidden>
+          <div class="field">
+            <label class="plbl" for="b_rows"><span>Strip height</span><button type="button" class="phelp" data-help="advisor_rows" aria-label="About Strip height">?</button></label>
+            <select id="b_rows">
+              <option value="2048">2048 rows (quick)</option>
+              <option value="4096" selected>4096 rows (default)</option>
+              <option value="8192">8192 rows (heavy)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="plbl" for="b_outdir"><span>Scratch folder</span></label>
+            <div class="row">
+              <input class="grow mono sm-in" id="b_outdir" placeholder="Auto (raster&rsquo;s folder, or temp if read-only)" spellcheck="false">
+              <button class="btn sm" id="btnBenchOut" type="button">Browse</button>
+            </div>
+          </div>
+          <p class="side-note">Reads separate strips of a large raster to measure cold-disk GDAL cache &amp; thread speed on this machine.</p>
+        </div>
+
+        <div class="bench-cta">
+          <button class="btn primary bigbtn" id="btnBenchRun" type="button">Run Codec Advisor</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <section class="stage">
+    <div class="panel-h">
+      <h2 id="benchTitle">Codec Advisor</h2>
+      <span class="status-tag" id="benchBadge" role="status"><i class="sdot"></i><span>Ready</span></span>
+      <div class="spacer"></div>
+      <div class="tools">
+        <button class="btn sm icon ghost" id="btnBenchClear" type="button" title="Clear results" aria-label="Clear results"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+      </div>
+    </div>
+    <div class="runprog" id="benchProg" hidden>
+      <div class="prog-top">
+        <b id="benchProgName">Running&hellip;</b>
+        <span class="prog-stage"><i class="pulse"></i><span id="benchStage">Starting</span></span>
+        <span class="prog-num" id="benchPct">0%</span>
+      </div>
+      <div class="bar" id="benchBar"><i></i></div>
+    </div>
+    <div class="pane" id="benchBody"></div>
+  </section>
+
+  <aside class="sidebar right-sb" aria-label="Advisor recommendation and log">
+    <div class="panel-h">
+      <h2>Recommendation &amp; Log</h2>
+    </div>
+    <div class="adv-right">
+      <div class="ssec" id="benchRecBox">
+        <div class="side-note">The recommendation appears here when a test finishes.</div>
+      </div>
+      <div class="adv-log-wrap">
+        <pre class="log" id="benchLog" role="log" tabindex="0" aria-label="Test log"></pre>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<!-- ═══════════════ FLOATING PARAMETER HELP POPOVER ═══════════════ -->
+<div class="hpop" id="helpPop" role="tooltip" hidden>
+  <div class="hpop-h"><b id="helpPopTitle"></b></div>
+  <p id="helpPopBody"></p>
+  <div class="hpop-tip" id="helpPopTip"></div>
+</div>
+
+<!-- ═══════════════ GLOBAL SETTINGS MODAL ═══════════════ -->
+<dialog id="dlgSettings" aria-labelledby="settingsTitle">
+  <div class="dh">
+    <h3 id="settingsTitle">Settings</h3>
+    <span class="badge">Processing &amp; Container</span>
+        <div class="spacer"></div>
+    <button class="btn-link" id="btnResetAdvanced" type="button">Reset defaults</button>
+    <button class="btn sm icon ghost" data-close type="button" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="db set-body">
+    <div class="set-group">
+      <h4 class="set-group-h">Performance &amp; Memory</h4>
+      <div class="prow">
+        <label class="plbl" for="chkMultithread"><span>Use all CPU cores</span><button type="button" class="phelp" data-help="multithread" aria-label="About CPU cores">?</button></label>
+        <label class="switch"><input id="chkMultithread" type="checkbox" data-k="multithread" autofocus><span class="track"></span></label>
+      </div>
+      <div class="set-grid">
+        <div class="field">
+          <label class="plbl" for="f_files_at_once"><span>Parallel files</span><button type="button" class="phelp" data-help="parallel" aria-label="About Parallel files">?</button></label>
+          <select id="f_files_at_once" data-k="files_at_once">
+            <option value="auto">Auto (SSD small files)</option>
+            <option value="1">1 file at a time</option>
+            <option value="2">2 files at once</option>
+            <option value="3">3 files at once</option>
+            <option value="4">4 files at once</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="plbl" for="f_cache_mb"><span>GDAL RAM cache</span><button type="button" class="phelp" data-help="cache_mb" aria-label="About GDAL RAM cache">?</button></label>
+          <div class="nin full"><input id="f_cache_mb" type="number" min="0" step="256" data-k="cache_mb" placeholder="0"><span>MB (0 = Auto)</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h4 class="set-group-h">Storage &amp; Container</h4>
+      <div class="prow">
+        <label class="plbl" for="chkSparse"><span>Sparse empty tiles</span><button type="button" class="phelp" data-help="sparse_tiles" aria-label="About Sparse empty tiles">?</button></label>
+        <label class="switch"><input id="chkSparse" type="checkbox" data-k="sparse_tiles"><span class="track"></span></label>
+      </div>
+      <div class="prow">
+        <label class="plbl" for="chkKeepSmaller"><span>Size guard (skip if larger &mdash; Compress)</span><button type="button" class="phelp" data-help="keep_smaller" aria-label="About keeping the original">?</button></label>
+        <label class="switch"><input id="chkKeepSmaller" type="checkbox" data-k="keep_smaller"><span class="track"></span></label>
+      </div>
+      <div class="field">
+        <label class="plbl" for="f_bigtiff"><span>BigTIFF container</span><button type="button" class="phelp" data-help="bigtiff" aria-label="About BigTIFF">?</button></label>
+        <select id="f_bigtiff" data-k="bigtiff">
+          <option value="IF_SAFER">Auto (IF_SAFER &gt; 4 GB)</option>
+          <option value="YES">Always BigTIFF (YES)</option>
+          <option value="NO">Classic TIFF only (NO)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h4 class="set-group-h">Notifications</h4>
+      <div class="field">
+        <label class="plbl" for="f_notify"><span>When batch finishes</span><button type="button" class="phelp" data-help="notify" aria-label="About batch notifications">?</button></label>
+        <select id="f_notify" data-k="notify">
+          <option value="both">Sound &amp; notification</option>
+          <option value="beep">Sound only</option>
+          <option value="toast">Notification only</option>
+          <option value="off">Silent</option>
+        </select>
+      </div>
+    </div>
+
+    <details class="opt-fold">
+      <summary>GDAL options preview</summary>
+      <pre class="opt-preview mono" id="optPreview"></pre>
+    </details>
+  </div>
+</dialog>
+
+<!-- ═══════════════ MODALS & OVERLAYS ═══════════════ -->
+<div class="drop" id="drop" aria-hidden="true">
+  <div class="box">
+    <svg class="i" style="width:28px;height:28px" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+    <b id="dropTxt">Drop rasters or folders</b>
+    <span>They are added to the list; nothing runs until you press the run button.</span>
+  </div>
+</div>
+
+<dialog id="dlgDeps" aria-labelledby="depsTitle">
+  <div class="dh">
+    <h3 id="depsTitle">GDAL Environment</h3>
+    <span class="badge" id="depsBusy" hidden>Working&hellip;</span>
+    <div class="spacer"></div>
+    <button class="btn sm" id="btnDepsScan" type="button">Rescan</button>
+    <button class="btn sm" id="btnDepsAdd" type="button">Add python.exe&hellip;</button>
+    <button class="btn sm icon ghost" data-close type="button" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="db">
+    <p class="dnote">Raster Optimizer runs GDAL inside the selected Python environment (OSGeo4W, QGIS, Conda, or a GDAL wheel).</p>
+    <div id="depsList"></div>
+    <div class="extlinks" id="depsLinks"></div>
+    <details class="dlog" id="depsLogWrap"><summary>Environment log</summary><pre class="log" id="depsLog"></pre></details>
+  </div>
+</dialog>
+
+<dialog id="dlgHelp" aria-labelledby="helpTitle">
+  <div class="dh">
+    <h3 id="helpTitle">Raster Optimizer Guide</h3>
+    <span class="badge" id="helpVer"></span>
+    <div class="spacer"></div>
+    <button class="btn sm icon ghost" data-close type="button" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="db">
+    <p class="dnote">Tip: Toggle <b>Param help</b> in the top bar to show or hide inline help badges beside settings, or click <b>Settings</b> for CPU, cache, BigTIFF, and notification preferences.</p>
+    <p class="dnote">Keys: <b>Ctrl+O</b> add files (<b>Ctrl+Shift+O</b> folder) &middot; <b>Ctrl+V</b> paste paths or files copied in Explorer &middot; <b>Ctrl+Enter</b> run &middot; <b>Esc</b> cancel a running batch &middot; <b>F1</b> / <b>?</b> this guide &middot; in the input list: <b>Delete</b> remove, <b>Alt+&uarr;/&darr;</b> move.</p>
+    <pre class="helptxt" id="helpBody"></pre>
+  </div>
+</dialog>
+
+<dialog id="dlgPaste" aria-labelledby="pasteTitle">
+  <div class="dh">
+    <h3 id="pasteTitle">Paste file or folder paths</h3>
+    <div class="spacer"></div>
+    <button class="btn sm icon ghost" data-close type="button" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="db">
+    <p class="dnote">One path per line (quotes are stripped automatically). In Windows Explorer you can right-click files and choose <b>Copy as path</b>.</p>
+    <textarea id="pasteArea" rows="6" placeholder="D:\Survey\ortho_01.tif&#10;D:\Survey\DEMs" spellcheck="false"></textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button class="btn" data-close type="button">Cancel</button>
+      <button class="btn primary" id="btnPasteOk" type="button">Add to list</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="row-menu" id="rowMenu" role="menu" aria-label="Raster actions" hidden>
+  <button type="button" role="menuitem" data-act="insp">Inspect</button>
+  <button type="button" role="menuitem" data-act="bench">Test codecs in Advisor</button>
+  <button type="button" role="menuitem" data-act="rm">Remove from the list</button>
+</div>
+<div class="drawer-scrim" id="drawerScrim" hidden></div>
+
+<dialog id="ask" aria-labelledby="askTitle">
+  <div class="dh"><h3 id="askTitle">Confirm</h3></div>
+  <div class="db">
+    <div id="askBody"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px">
+      <button class="btn" id="askNo" type="button" value="no">Cancel</button>
+      <button class="btn primary" id="askYes" type="button" value="yes">OK</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>window.RO_TOKEN = '__RO_TOKEN__';</script>
+<script src="/web/js/01-core.js?v=__RO_BUILD__"></script>
+<script src="/web/js/02-util.js?v=__RO_BUILD__"></script>
+<script src="/web/js/03-nav.js?v=__RO_BUILD__"></script>
+<script src="/web/js/04-form.js?v=__RO_BUILD__"></script>
+<script src="/web/js/05-queue.js?v=__RO_BUILD__"></script>
+<script src="/web/js/06-run.js?v=__RO_BUILD__"></script>
+<script src="/web/js/07-inspect.js?v=__RO_BUILD__"></script>
+<script src="/web/js/08-advisor.js?v=__RO_BUILD__"></script>
+<script src="/web/js/09-io.js?v=__RO_BUILD__"></script>
+<script src="/web/js/10-boot.js?v=__RO_BUILD__"></script>
+</body>
+</html>
