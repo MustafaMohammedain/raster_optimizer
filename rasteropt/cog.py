@@ -506,12 +506,15 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
             bx, by = src_ds.GetRasterBand(1).GetBlockSize()
             ims = src_ds.GetMetadata('IMAGE_STRUCTURE') or {}
             slow = self._slow_drives([input_path, output_folder])
-            kind = lambda p: slow.get(os.path.splitdrive(os.path.abspath(p))[0], 'ssd/other')
+
+            def _drive_kind(path_arg):
+                return slow.get(os.path.splitdrive(os.path.abspath(path_arg))[0], 'ssd/other')
+
             feedback.pushInfo('  Layout   : {} {}x{}  |  interleave {}  |  compression {}  |  '
                               'source drive {}  |  output drive {}'.format(
                                   'tiles' if bx < width else 'strips', bx, by,
                                   ims.get('INTERLEAVE', '?'), ims.get('COMPRESSION', 'none'),
-                                  kind(input_path), kind(output_folder)))
+                                  _drive_kind(input_path), _drive_kind(output_folder)))
         except Exception as exc:
             _log.debug('layout line skipped for %s: %s', input_path, exc)
 
@@ -715,7 +718,7 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
             t0 = time.time()
             feedback.pushInfo(
                 '  [2/3] Overview levels (auto): {}'.format(
-                    ' / '.join(str(l) for l in ovr_levels)))
+                    ' / '.join(str(lv) for lv in ovr_levels)))
 
             if compress in LOSSY:
                 # JPEG path: always IGNORE_EXISTING (see routing note above)
@@ -1022,7 +1025,7 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
                             '  gdaladdo -r {resamp} "{out}" {levels}'.format(
                                 resamp=resampling.lower(),
                                 out=output_path,
-                                levels=' '.join(str(l) for l in ovr_levels)))
+                                levels=' '.join(str(lv) for lv in ovr_levels)))
 
             # ── the file must still hold the same bands, georeferencing, NoData ─
             self._stage(feedback, 'Checking output')

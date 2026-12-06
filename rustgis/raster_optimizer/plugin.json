@@ -1,0 +1,712 @@
+{
+  "id": "raster-optimizer",
+  "name": "Raster Optimizer",
+  "version": "1.0.0",
+  "description": "Create Cloud Optimized GeoTIFFs (COGs), compress GeoTIFFs with Auto-route and exact codec/predictor controls, inspect COG structure, and benchmark codecs.",
+  "author": "Mustafa Mohammedain",
+  "homepage": "https://github.com/MustafaMohammedain/raster_optimizer",
+  "license": "MIT",
+  "abi": 1,
+  "runtime": "process",
+  "python": {
+    "version": "3.12",
+    "requirements": "requirements.txt"
+  },
+  "run": ["python", "main.py"],
+  "minRustgisVersion": "0.6.0",
+  "permissions": ["files", "edit"],
+  "tools": [
+    {
+      "id": "optimize-cog",
+      "name": "Optimize to COG",
+      "summary": "Convert a raster into a verified Cloud Optimized GeoTIFF (COG) with Auto-route or manual codec, tile size, overviews, optional black-border transparency, and pixel resampling.",
+      "toolbox": "Raster Optimizer",
+      "params": [
+        {
+          "name": "input",
+          "label": "Input raster file",
+          "kind": "file",
+          "mode": "path",
+          "required": true,
+          "extensions": ["tif", "tiff", "gtif", "img", "asc", "jp2", "vrt"]
+        },
+        {
+          "name": "codec",
+          "label": "Codec",
+          "help": "AUTO picks JPEG for 8-bit RGB/RGBA, ZSTD+floating-point predictor for DEMs, DEFLATE for palette/1-bit, and lossless ZSTD for everything else (including RGB+NIR).",
+          "kind": "choice",
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "default": "AUTO"
+        },
+        {
+          "name": "effort",
+          "label": "Compression effort (DEFLATE, ZSTD)",
+          "kind": "choice",
+          "choices": ["fast", "balanced", "max"],
+          "default": "balanced"
+        },
+        {
+          "name": "quality",
+          "label": "Quality (JPEG, WebP: 1-100)",
+          "kind": "number",
+          "default": 80
+        },
+        {
+          "name": "blocksize",
+          "label": "Tile size (px)",
+          "kind": "choice",
+          "choices": ["256", "512", "1024"],
+          "default": "512"
+        },
+        {
+          "name": "overviews",
+          "label": "Build internal overviews",
+          "kind": "bool",
+          "default": true
+        },
+        {
+          "name": "resampling",
+          "label": "Overview resampling",
+          "kind": "choice",
+          "choices": ["AUTO", "AVERAGE", "NEAREST", "BILINEAR", "CUBIC"],
+          "default": "AUTO"
+        },
+        {
+          "name": "mask_black",
+          "label": "Make pure-black (0,0,0) borders transparent (8-bit RGB)",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "pixel_size",
+          "label": "Target pixel size in CRS units (0 = keep original)",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "out_dir",
+          "label": "Output folder (blank = beside input or temp)",
+          "kind": "text",
+          "default": ""
+        },
+        {
+          "name": "save_to_temp",
+          "label": "Save to temporary file (when Output folder is blank)",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "suffix",
+          "label": "Output filename suffix",
+          "kind": "text",
+          "default": "_COG"
+        },
+        {
+          "name": "if_exists",
+          "label": "If output exists",
+          "kind": "choice",
+          "choices": ["overwrite", "skip", "rename"],
+          "default": "overwrite"
+        }
+      ]
+    },
+    {
+      "id": "optimize-folder",
+      "name": "Optimize Folder (COG)",
+      "summary": "Batch-convert every supported raster in a folder into verified COGs (skips earlier _COG outputs automatically).",
+      "toolbox": "Raster Optimizer",
+      "params": [
+        {
+          "name": "input_dir",
+          "label": "Input folder path",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "recursive",
+          "label": "Include subfolders",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "codec",
+          "label": "Codec",
+          "kind": "choice",
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "default": "AUTO"
+        },
+        {
+          "name": "effort",
+          "label": "Compression effort (DEFLATE, ZSTD)",
+          "kind": "choice",
+          "choices": ["fast", "balanced", "max"],
+          "default": "balanced"
+        },
+        {
+          "name": "quality",
+          "label": "Quality (JPEG, WebP: 1-100)",
+          "kind": "number",
+          "default": 80
+        },
+        {
+          "name": "blocksize",
+          "label": "Tile size (px)",
+          "kind": "choice",
+          "choices": ["256", "512", "1024"],
+          "default": "512"
+        },
+        {
+          "name": "overviews",
+          "label": "Build internal overviews",
+          "kind": "bool",
+          "default": true
+        },
+        {
+          "name": "resampling",
+          "label": "Overview resampling",
+          "kind": "choice",
+          "choices": ["AUTO", "AVERAGE", "NEAREST", "BILINEAR", "CUBIC"],
+          "default": "AUTO"
+        },
+        {
+          "name": "mask_black",
+          "label": "Make pure-black (0,0,0) borders transparent (8-bit RGB)",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "pixel_size",
+          "label": "Target pixel size in CRS units (0 = keep original)",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "out_dir",
+          "label": "Output folder (blank = beside each input)",
+          "kind": "text",
+          "default": ""
+        },
+        {
+          "name": "suffix",
+          "label": "Output filename suffix",
+          "kind": "text",
+          "default": "_COG"
+        },
+        {
+          "name": "if_exists",
+          "label": "If output exists",
+          "kind": "choice",
+          "choices": ["overwrite", "skip", "rename"],
+          "default": "overwrite"
+        }
+      ]
+    },
+    {
+      "id": "compress-geotiff",
+      "name": "Compress GeoTIFF",
+      "summary": "Write a smaller, verified GeoTIFF with lossless (DEFLATE, ZSTD, LZW) or lossy (JPEG, WebP) compression, exact levels, predictor, optional tiling/overviews, and size guard.",
+      "toolbox": "Raster Optimizer",
+      "params": [
+        {
+          "name": "input",
+          "label": "Input raster file",
+          "kind": "file",
+          "mode": "path",
+          "required": true,
+          "extensions": ["tif", "tiff", "gtif", "img", "asc", "jp2", "vrt"]
+        },
+        {
+          "name": "codec",
+          "label": "Codec",
+          "kind": "choice",
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "default": "AUTO"
+        },
+        {
+          "name": "zlevel",
+          "label": "DEFLATE level (1-9)",
+          "kind": "number",
+          "default": 6
+        },
+        {
+          "name": "zstd_level",
+          "label": "ZSTD level (1-22)",
+          "kind": "number",
+          "default": 9
+        },
+        {
+          "name": "quality",
+          "label": "Quality (JPEG, WebP: 1-100)",
+          "kind": "number",
+          "default": 85
+        },
+        {
+          "name": "predictor",
+          "label": "TIFF Predictor (DEFLATE, ZSTD, LZW)",
+          "kind": "choice",
+          "choices": ["auto", "1", "2", "3"],
+          "default": "auto"
+        },
+        {
+          "name": "tiled",
+          "label": "Tiled GeoTIFF",
+          "kind": "bool",
+          "default": true
+        },
+        {
+          "name": "blocksize",
+          "label": "Tile size (px)",
+          "kind": "choice",
+          "choices": ["256", "512", "1024"],
+          "default": "512"
+        },
+        {
+          "name": "overviews",
+          "label": "Build internal overviews",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "ovr_resampling",
+          "label": "Overview resampling",
+          "kind": "choice",
+          "choices": ["AUTO", "AVERAGE", "NEAREST", "BILINEAR", "CUBIC"],
+          "default": "AUTO"
+        },
+        {
+          "name": "keep_smaller",
+          "label": "Keep original if output is not smaller (size guard)",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "out_dir",
+          "label": "Output folder (blank = beside input or temp)",
+          "kind": "text",
+          "default": ""
+        },
+        {
+          "name": "save_to_temp",
+          "label": "Save to temporary file (when Output folder is blank)",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "suffix",
+          "label": "Output filename suffix",
+          "kind": "text",
+          "default": "_compressed"
+        },
+        {
+          "name": "if_exists",
+          "label": "If output exists",
+          "kind": "choice",
+          "choices": ["overwrite", "skip", "rename"],
+          "default": "overwrite"
+        }
+      ]
+    },
+    {
+      "id": "compress-folder",
+      "name": "Compress Folder",
+      "summary": "Batch-compress every supported raster in a folder to GeoTIFF (skips earlier _compressed outputs automatically).",
+      "toolbox": "Raster Optimizer",
+      "params": [
+        {
+          "name": "input_dir",
+          "label": "Input folder path",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "name": "recursive",
+          "label": "Include subfolders",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "codec",
+          "label": "Codec",
+          "kind": "choice",
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "default": "AUTO"
+        },
+        {
+          "name": "zlevel",
+          "label": "DEFLATE level (1-9)",
+          "kind": "number",
+          "default": 6
+        },
+        {
+          "name": "zstd_level",
+          "label": "ZSTD level (1-22)",
+          "kind": "number",
+          "default": 9
+        },
+        {
+          "name": "quality",
+          "label": "Quality (JPEG, WebP: 1-100)",
+          "kind": "number",
+          "default": 85
+        },
+        {
+          "name": "predictor",
+          "label": "TIFF Predictor (DEFLATE, ZSTD, LZW)",
+          "kind": "choice",
+          "choices": ["auto", "1", "2", "3"],
+          "default": "auto"
+        },
+        {
+          "name": "tiled",
+          "label": "Tiled GeoTIFF",
+          "kind": "bool",
+          "default": true
+        },
+        {
+          "name": "blocksize",
+          "label": "Tile size (px)",
+          "kind": "choice",
+          "choices": ["256", "512", "1024"],
+          "default": "512"
+        },
+        {
+          "name": "overviews",
+          "label": "Build internal overviews",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "ovr_resampling",
+          "label": "Overview resampling",
+          "kind": "choice",
+          "choices": ["AUTO", "AVERAGE", "NEAREST", "BILINEAR", "CUBIC"],
+          "default": "AUTO"
+        },
+        {
+          "name": "keep_smaller",
+          "label": "Keep original if output is not smaller (size guard)",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "out_dir",
+          "label": "Output folder (blank = beside each input)",
+          "kind": "text",
+          "default": ""
+        },
+        {
+          "name": "suffix",
+          "label": "Output filename suffix",
+          "kind": "text",
+          "default": "_compressed"
+        },
+        {
+          "name": "if_exists",
+          "label": "If output exists",
+          "kind": "choice",
+          "choices": ["overwrite", "skip", "rename"],
+          "default": "overwrite"
+        }
+      ]
+    },
+    {
+      "id": "codec-advisor",
+      "name": "Codec Advisor",
+      "summary": "Benchmark suitable lossless and lossy codecs on representative sample windows and report estimated full-file size, write/read speed, and PSNR / RMSE / max error.",
+      "toolbox": "Raster Optimizer",
+      "params": [
+        {
+          "name": "input",
+          "label": "Input raster file",
+          "kind": "file",
+          "mode": "path",
+          "required": true,
+          "extensions": ["tif", "tiff", "gtif", "img", "asc", "jp2", "vrt"]
+        },
+        {
+          "name": "sample_size",
+          "label": "Sample window size (px, 256-4096)",
+          "kind": "number",
+          "default": 1024
+        },
+        {
+          "name": "spread",
+          "label": "Spread across 5 windows (centre + 4 quadrants)",
+          "kind": "bool",
+          "default": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "optimize-active-cog",
+      "label": "Optimize\nActive (COG)",
+      "help": "Convert an open RustGIS raster layer to a verified Cloud Optimized GeoTIFF (to a temporary file by default) and add it to the map.",
+      "icon": "buffer",
+      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"effort\"?: \"string\", \"quality\"?: \"number\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"resampling\"?: \"string\", \"mask_black\"?: \"bool\", \"pixel_size\"?: \"number\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
+      "form": [
+        {
+          "name": "layer",
+          "label": "Raster layer (blank = active raster)",
+          "kind": "rasterLayer",
+          "required": false
+        },
+        {
+          "name": "codec",
+          "label": "Codec",
+          "kind": "choice",
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "default": "AUTO"
+        },
+        {
+          "name": "effort",
+          "label": "Compression effort (DEFLATE, ZSTD)",
+          "kind": "choice",
+          "choices": ["fast", "balanced", "max"],
+          "default": "balanced"
+        },
+        {
+          "name": "quality",
+          "label": "Quality (JPEG, WebP: 1-100)",
+          "kind": "number",
+          "default": 80
+        },
+        {
+          "name": "blocksize",
+          "label": "Tile size (px)",
+          "kind": "choice",
+          "choices": ["256", "512", "1024"],
+          "default": "512"
+        },
+        {
+          "name": "overviews",
+          "label": "Build internal overviews",
+          "kind": "bool",
+          "default": true
+        },
+        {
+          "name": "resampling",
+          "label": "Overview resampling",
+          "kind": "choice",
+          "choices": ["AUTO", "AVERAGE", "NEAREST", "BILINEAR", "CUBIC"],
+          "default": "AUTO"
+        },
+        {
+          "name": "mask_black",
+          "label": "Make pure-black (0,0,0) borders transparent (8-bit RGB)",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "pixel_size",
+          "label": "Target pixel size in CRS units (0 = keep original)",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "save_to_temp",
+          "label": "Save to temporary file (ignored if Output folder is set)",
+          "kind": "bool",
+          "default": true
+        },
+        {
+          "name": "out_dir",
+          "label": "Output folder (optional — saves permanently here)",
+          "kind": "text",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "suffix",
+          "label": "Output filename suffix",
+          "kind": "text",
+          "required": false,
+          "default": "_COG"
+        },
+        {
+          "name": "add_to_map",
+          "label": "Add COG to map",
+          "kind": "bool",
+          "default": true
+        }
+      ]
+    },
+    {
+      "id": "compress-active",
+      "label": "Compress\nActive",
+      "help": "Compress an open RustGIS raster layer to a smaller GeoTIFF with exact codec/predictor settings and optional size guard.",
+      "icon": "bookmark",
+      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"zlevel\"?: \"number\", \"zstd_level\"?: \"number\", \"quality\"?: \"number\", \"predictor\"?: \"string\", \"tiled\"?: \"bool\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"keep_smaller\"?: \"bool\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
+      "form": [
+        {
+          "name": "layer",
+          "label": "Raster layer (blank = active raster)",
+          "kind": "rasterLayer",
+          "required": false
+        },
+        {
+          "name": "codec",
+          "label": "Codec",
+          "kind": "choice",
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "default": "AUTO"
+        },
+        {
+          "name": "zlevel",
+          "label": "DEFLATE level (1-9)",
+          "kind": "number",
+          "default": 6
+        },
+        {
+          "name": "zstd_level",
+          "label": "ZSTD level (1-22)",
+          "kind": "number",
+          "default": 9
+        },
+        {
+          "name": "quality",
+          "label": "Quality (JPEG, WebP: 1-100)",
+          "kind": "number",
+          "default": 85
+        },
+        {
+          "name": "predictor",
+          "label": "TIFF Predictor (DEFLATE, ZSTD, LZW)",
+          "kind": "choice",
+          "choices": ["auto", "1", "2", "3"],
+          "default": "auto"
+        },
+        {
+          "name": "tiled",
+          "label": "Tiled GeoTIFF",
+          "kind": "bool",
+          "default": true
+        },
+        {
+          "name": "blocksize",
+          "label": "Tile size (px)",
+          "kind": "choice",
+          "choices": ["256", "512", "1024"],
+          "default": "512"
+        },
+        {
+          "name": "overviews",
+          "label": "Build internal overviews",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "keep_smaller",
+          "label": "Keep original if output is not smaller (size guard)",
+          "kind": "bool",
+          "default": false
+        },
+        {
+          "name": "save_to_temp",
+          "label": "Save to temporary file (ignored if Output folder is set)",
+          "kind": "bool",
+          "default": true
+        },
+        {
+          "name": "out_dir",
+          "label": "Output folder (optional — saves permanently here)",
+          "kind": "text",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "suffix",
+          "label": "Output filename suffix",
+          "kind": "text",
+          "required": false,
+          "default": "_compressed"
+        },
+        {
+          "name": "add_to_map",
+          "label": "Add compressed GeoTIFF to map",
+          "kind": "bool",
+          "default": true
+        }
+      ]
+    },
+    {
+      "id": "inspect-active-raster",
+      "label": "Inspect &\nCOG Check",
+      "help": "Inspect an open RustGIS raster layer for COG compliance, tiling, overviews, compression, predictor, CRS, and health notes.",
+      "icon": "info",
+      "params": "{\"layer\"?: \"string\"}",
+      "form": [
+        {
+          "name": "layer",
+          "label": "Raster layer (blank = active raster)",
+          "kind": "rasterLayer",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "advise-active-raster",
+      "label": "Codec\nAdvisor",
+      "help": "Benchmark suitable lossless and lossy codecs on sample windows of an open raster layer and rank them by size, speed, and fidelity.",
+      "icon": "stats",
+      "params": "{\"layer\"?: \"string\", \"sample_size\"?: \"number\", \"spread\"?: \"bool\"}",
+      "form": [
+        {
+          "name": "layer",
+          "label": "Raster layer (blank = active raster)",
+          "kind": "rasterLayer",
+          "required": false
+        },
+        {
+          "name": "sample_size",
+          "label": "Sample window size (px, 256-4096)",
+          "kind": "number",
+          "default": 1024
+        },
+        {
+          "name": "spread",
+          "label": "Spread across 5 windows (centre + 4 quadrants)",
+          "kind": "bool",
+          "default": true
+        }
+      ]
+    },
+    {
+      "id": "load-last-output",
+      "label": "Load Last\nOutput",
+      "help": "Load the most recent Raster Optimizer output GeoTIFF/COG (or a specified path) directly onto the RustGIS map.",
+      "icon": "add_data",
+      "params": "{\"path\"?: \"string\", \"name\"?: \"string\"}",
+      "form": [
+        {
+          "name": "path",
+          "label": "GeoTIFF/COG path (blank = latest Raster Optimizer output)",
+          "kind": "text",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "name",
+          "label": "Layer name (optional)",
+          "kind": "text",
+          "required": false,
+          "default": ""
+        }
+      ]
+    }
+  ],
+  "tab": {
+    "label": "Raster Optimizer",
+    "groups": [
+      {
+        "label": "Map Layers",
+        "items": ["optimize-active-cog", "compress-active", "inspect-active-raster", "advise-active-raster", "load-last-output"]
+      },
+      {
+        "label": "File & Batch Tools",
+        "items": ["tool:optimize-cog", "tool:optimize-folder", "tool:compress-geotiff", "tool:compress-folder", "tool:codec-advisor"]
+      }
+    ]
+  }
+}

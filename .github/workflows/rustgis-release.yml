@@ -1,0 +1,113 @@
+name: RustGIS Plugin Release
+
+# Push a tag matching rustgis/raster_optimizer/plugin.json's version (e.g. v1.0.0)
+# or trigger manually via Actions -> Run workflow to validate, smoke-test in
+# rustgis-cli, and attach the .rgplugin package to the GitHub Release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  RUSTGIS_VERSION: ${{ vars.RUSTGIS_VERSION }}
+
+jobs:
+  rustgis-plugin:
+    name: Build, test, smoke-test & publish .rgplugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install plugin requirements and pytest
+        run: pip install -r rustgis/raster_optimizer/requirements.txt pytest
+
+      - name: Run RustGIS plugin test suite
+        run: pytest -v rustgis/tests/test_rustgis_plugin.py
+
+      - name: Build and validate .rgplugin against opengeos/rustgis-plugins
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            python rustgis/build_plugin.py --registry-check --tag "$GITHUB_REF_NAME"
+          else
+            python rustgis/build_plugin.py --registry-check
+          fi
+
+      - name: Download rustgis-cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $RUSTGIS_VERSION --repo opengeos/RustGIS \
+            --pattern 'RustGIS-*-linux-x86_64.tar.gz' --dir "$RUNNER_TEMP"
+          tar xzf "$RUNNER_TEMP"/RustGIS-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
+          echo "RUSTGIS_CLI=$(ls "$RUNNER_TEMP"/RustGIS-*-linux-x86_64/rustgis-cli)" >> "$GITHUB_ENV"
+
+      - name: Smoke-test installed .rgplugin in rustgis-cli
+        run: |
+          set -euo pipefail
+          PKG=$(ls dist/raster-optimizer-*.rgplugin)
+          SCRATCH_PLUGINS="$RUNNER_TEMP/rustgis-plugins"
+          mkdir -p "$SCRATCH_PLUGINS"
+          export RUSTGIS_PLUGINS_DIR="$SCRATCH_PLUGINS"
+          "$RUSTGIS_CLI" plugins install "$PKG"
+          "$RUSTGIS_CLI" run --sample \
+            --cmd info.commands \
+            --cmd plugin:raster-optimizer/inspect-active-raster \
+            --cmd plugin:raster-optimizer/advise-active-raster \
+            --cmd plugin:raster-optimizer/optimize-active-cog \
+            --cmd plugin:raster-optimizer/compress-active \
+            --cmd plugin:raster-optimizer/load-last-output
+          "$RUSTGIS_CLI" plugins uninstall raster-optimizer
+
+      - name: Upload .rgplugin and registry entry artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustgis-plugin
+          path: |
+            dist/raster-optimizer-*.rgplugin
+            dist/raster-optimizer.json
+
+      - name: Attach .rgplugin to GitHub Release (on tag push)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          PACKAGE="dist/raster-optimizer-${VERSION}.rgplugin"
+          ENTRY="dist/raster-optimizer.json"
+          SHA=$(sha256sum "$PACKAGE" | cut -d' ' -f1)
+          {
+            echo "## RustGIS Plugin (\`raster-optimizer\` v${VERSION})"
+            echo
+            echo "This plugin is not sandboxed: it runs as a Python process plugin on RustGIS Desktop and \`rustgis-cli\`."
+            echo
+            echo "Install in RustGIS from **Plugins › Plugin Manager › Settings › Install From File…**, or via:"
+            echo
+            echo "\`\`\`bash"
+            echo "rustgis-cli plugins install raster-optimizer-${VERSION}.rgplugin"
+            echo "\`\`\`"
+            echo
+            echo "SHA-256: \`${SHA}\`"
+            echo
+            echo "Registry entry (\`registry/raster-optimizer.json\` for [opengeos/rustgis-plugins](https://github.com/opengeos/rustgis-plugins)):"
+            echo
+            echo '```json'
+            cat "$ENTRY"
+            echo '```'
+          } > "$RUNNER_TEMP/release-notes.md"
+
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$PACKAGE" "$ENTRY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$PACKAGE" "$ENTRY" \
+              --title "Raster Optimizer ${GITHUB_REF_NAME}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              --verify-tag
+          fi
