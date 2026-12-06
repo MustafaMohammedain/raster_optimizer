@@ -4,6 +4,8 @@
 
 The folder needs terrain_dem.tif (Float32 DEM), shaded_relief.tif (8-bit RGB) and landcover.tif
 (8-bit with a colour table), as made by tools/make_sample_rasters.py. Checks:
+  * metadata.txt reads the way QGIS reads it (configparser with interpolation: a bare "%" would make
+    QGIS show "__error__"), and offers QGIS 3.34 to 4.x;
   * the provider and its two algorithms register, and unload removes them;
   * the interface: one Raster Optimizer button in the Plugins toolbar whose menu lists Optimize (COG)
     then Compress (GeoTIFF), the same two entries under Raster > Raster Optimizer, icons that load,
@@ -164,6 +166,18 @@ def main():
     import build_plugin
     build_plugin.build(keep_folder=True)
     sys.path.insert(0, os.path.join(ROOT, "dist"))
+    import configparser
+    meta = configparser.ConfigParser()
+    meta.read(os.path.join(ROOT, "dist", "raster_optimizer", "metadata.txt"), encoding="utf-8")
+    try:
+        values = {k: meta.get("general", k) for k in meta["general"]}
+    except configparser.Error as exc:
+        values = {"error": str(exc)}
+    check("metadata.txt reads as QGIS reads it; QGIS 3.34 to 4.x",
+          "error" not in values
+          and (values.get("qgisminimumversion"), values.get("qgismaximumversion")) == ("3.34", "4.99"),
+          {k: values.get(k) for k in ("qgisminimumversion", "qgismaximumversion", "version", "error")})
+
     import raster_optimizer as plug
     iface = StandInIface()
     plugin = plug.classFactory(iface)

@@ -5,8 +5,8 @@
 <h1 align="center">Raster Optimizer</h1>
 
 <p align="center">
-  Fast, compact rasters for the web and the desktop: Cloud Optimized GeoTIFFs and compressed
-  GeoTIFFs,<br>each one checked against its source before it is kept.
+  Make rasters fast, compact and efficient for web streaming and the desktop:<br>create Cloud
+  Optimized GeoTIFFs (COGs) and compress a variety of raster formats, saving up to 90% of storage.
 </p>
 
 <p align="center">
@@ -73,6 +73,11 @@ COG is an OGC standard (version 1.0, 2023). Read more at [cogeo.org](https://cog
 Inputs can be GeoTIFF or any other raster your GDAL reads, such as ERDAS Imagine (`.img`), ASCII
 grid (`.asc`), JPEG 2000 (`.jp2`) or a VRT. Outputs are always GeoTIFF.
 
+How much space you save depends on the data, the codec and how the source was stored. On the
+uncompressed sample rasters in `tools/`, Compress with Auto-route made the 8-bit RGB image 94%
+smaller (JPEG) and the palette land-cover map 94% smaller (lossless DEFLATE), but the Float32 DEM
+only 45% smaller (lossless ZSTD). Sources that are already compressed save less.
+
 ## Safe by design
 
 - **Sources are only read.** Each output is written to a temporary file next to its target, checked
@@ -99,7 +104,7 @@ grid (`.asc`), JPEG 2000 (`.jp2`) or a VRT. Outputs are always GeoTIFF.
 - **GDAL Python bindings**, in any environment on the same PC: OSGeo4W, QGIS, Conda or Miniforge, or
   a GDAL wheel. The app finds them on start. Optimize needs GDAL 3.1 or later (the COG driver). ZSTD
   and WebP are offered when your GDAL build has them; the Advisor also tests LERC.
-- **For the QGIS plugin:** QGIS 3.34 or a later 3.x version. It uses the GDAL that comes with QGIS.
+- **For the QGIS plugin:** QGIS 3.34 or later, including QGIS 4. It uses the GDAL that comes with QGIS.
 
 ## Quick start
 

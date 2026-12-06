@@ -8,7 +8,12 @@ import os
 
 from qgis.core import QgsApplication
 from qgis.PyQt.QtGui import QIcon
-from qgis.PyQt.QtWidgets import QAction, QMenu, QToolButton
+from qgis.PyQt.QtWidgets import QMenu, QToolButton
+
+try:                                        # Qt 6 (QGIS 4): QAction is in QtGui
+    from qgis.PyQt.QtGui import QAction
+except ImportError:                         # Qt 5 (QGIS 3): QAction is in QtWidgets
+    from qgis.PyQt.QtWidgets import QAction
 
 from .provider import RasterOptimizerProvider
 

@@ -3,6 +3,19 @@
 All notable changes to Raster Optimizer and its QGIS plugin. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 1.0.1 — 2026-12-06
+
+### QGIS plugin
+- Offered on QGIS 4 as well: `qgisMaximumVersion` is now 4.99 (it was 3.99, so QGIS 4 called the
+  plugin incompatible), and the toolbar code imports `QAction` from `QtGui`, where Qt 6 keeps it,
+  with a fallback for Qt 5.
+- A new one-line description in the Plugin Manager. The longer description no longer breaks lines
+  in the middle of sentences.
+
+### Documentation
+- A new tagline in the README, and a note on how much space you save, with the measured results on
+  the sample rasters.
+
 ## 1.0.0 — 2026-12-06
 
 First public release: the desktop app and the QGIS plugin, both version 1.0.0. Version numbers used

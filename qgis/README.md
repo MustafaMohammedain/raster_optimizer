@@ -1,6 +1,6 @@
 # Raster Optimizer for QGIS
 
-**Version 1.0.0.** The plugin brings the two batch tools of the Raster Optimizer desktop app into
+**Version 1.0.1.** The plugin brings the two batch tools of the Raster Optimizer desktop app into
 QGIS, running the same engine:
 
 | Tool | What it writes |
@@ -46,7 +46,7 @@ are in the desktop app.
 ## Dependencies
 
 Nothing to install besides the plugin. It uses only what QGIS already has:
-- **QGIS 3.34 or a later 3.x version**, with its Processing plugin (a core plugin, on by default);
+- **QGIS 3.34 or later, including QGIS 4**, with its Processing plugin (a core plugin, on by default);
 - **GDAL and its Python bindings** (`osgeo.gdal`, `ogr`, `osr`), which come with QGIS; QGIS's own GDAL
   tools in Processing use the same bindings. Optimize needs GDAL's COG driver (GDAL 3.1 or later), and
   ZSTD and WebP are offered when that GDAL build has them;
@@ -60,7 +60,7 @@ the free memory (for its log and planning); without it, it asks the operating sy
 
 1. Build the zip (see below), or take it from a release on GitHub.
 2. In QGIS: **Plugins › Manage and Install Plugins › Install from ZIP**, choose
-   `raster_optimizer-1.0.0.zip`, then **Install Plugin**.
+   `raster_optimizer-1.0.1.zip`, then **Install Plugin**.
 
 ## How it behaves inside QGIS
 
@@ -85,7 +85,8 @@ exactly as they are.
 ## Tested
 
 On QGIS 3.34.4 with GDAL 3.8.4 (Ubuntu 24.04, headless), with `tests/test_plugin_in_qgis.py`
-(26 checks):
+(27 checks):
+- `metadata.txt` reads the way QGIS reads it, and offers QGIS 3.34 to 4.x;
 - the provider and both tools register; the Plugins toolbar gets one Raster Optimizer button whose
   menu lists Optimize (COG) then Compress (GeoTIFF); the Raster menu gets the same two entries; the
   icons load; each entry opens its own tool's dialog; unloading removes all of it;
@@ -103,8 +104,9 @@ On QGIS 3.34.4 with GDAL 3.8.4 (Ubuntu 24.04, headless), with `tests/test_plugin
 A separate check ran a tool as a background Processing task: it finished and queued its output to
 open in the project.
 
-Not tested yet: Windows, QGIS 3.44 LTR and QGIS 4. Until it is tested on QGIS 4,
-`qgisMaximumVersion` is 3.99, so QGIS 4 does not offer it.
+Not tested yet: Windows, QGIS 3.44 LTR and QGIS 4. `qgisMaximumVersion` is 4.99, so QGIS 4 offers
+the plugin. QGIS 4 runs on Qt 6; the plugin's code follows the Qt 6 rules that apply to it (scoped
+enums, and `QAction` imported from `QtGui`, with a fallback for Qt 5).
 
 ## Build and test
 
@@ -128,8 +130,8 @@ QT_QPA_PLATFORM=offscreen python qgis/tests/test_plugin_in_qgis.py <folder>
 ## Before publishing on plugins.qgis.org
 
 - Fill in `email` in `metadata.txt` (the repository needs it).
-- Test on QGIS 3.44 LTR on Windows; after a test on QGIS 4, raise `qgisMaximumVersion` to 4.99.
-- Upload the zip. The repository scans every upload with Bandit and detect-secrets. On the 1.0.0
+- Test on Windows with QGIS 3.44 LTR and QGIS 4.
+- Upload the zip. The repository scans every upload with Bandit and detect-secrets. On the 1.0.1
   zip, Bandit finds no high or medium issue (10 low ones: `try`/`except`/`pass` and
   `try`/`except`/`continue` in the engine), and detect-secrets finds nothing.
 
