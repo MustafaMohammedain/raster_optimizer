@@ -74,11 +74,13 @@ def build_candidates(dtype, nb, has_ct, caps, gdal_ok=True, alpha_last=False, nb
                          ["COMPRESS=" + comp, "PREDICTOR=" + pred] + extra, apply))
     if caps.get("LERC") and not has_ct and not is_byte:
         out.append(_cand("lerc0", "LERC+ZSTD · exact", "lossless", "LERC_ZSTD",
-                         ["COMPRESS=LERC_ZSTD", "MAX_Z_ERROR=0"], None,
-                         "LERC (not yet an optimizer preset) - lossless"))
+                         ["COMPRESS=LERC_ZSTD", "MAX_Z_ERROR=0"],
+                         dict(compression="LERC_ZSTD", max_z_error=0),
+                         "LERC+ZSTD - lossless"))
         if is_float:
             out.append(_cand("lerc001", "LERC+ZSTD · ±0.01", "lossy", "LERC_ZSTD",
-                             ["COMPRESS=LERC_ZSTD", "MAX_Z_ERROR=0.01"], None,
+                             ["COMPRESS=LERC_ZSTD", "MAX_Z_ERROR=0.01"],
+                             dict(compression="LERC_ZSTD", max_z_error=0.01),
                              "Max error 0.01 units (1 cm for metric DEMs)"))
     lossy_ok = is_byte and not has_ct and nbits != 1
     if lossy_ok and nb in (1, 3, 4) and caps.get("JPEG"):

@@ -926,7 +926,7 @@ def dry_run_estimate(cfg):
     """Fast pre-batch sample dry-run encoding a 512x512 center window per raster in /vsimem/."""
     import time
     from .common import file_size_bytes, gather_inputs, route_codec
-    from .compress import resolve_predictor
+    from .compress import resolve_predictor, LERC_COMPRESSIONS
 
     t_start = time.time()
     mode = cfg.get('mode') or 'cog'
@@ -936,6 +936,10 @@ def dry_run_estimate(cfg):
     zlevel = int(cfg.get('zlevel') or 6)
     zstd_level = int(cfg.get('zstd_level') or 6)
     jq = int(cfg.get('jpeg_quality') or 80)
+    try:
+        mze = max(0.0, float(cfg.get('max_z_error') or 0))
+    except (TypeError, ValueError):
+        mze = 0.0
     predictor = str(cfg.get('predictor') or 'auto')
     blocksize = int(cfg.get('blocksize') or 512)
     tiled = True if mode == 'cog' else bool(cfg.get('tiled', True))
@@ -1038,6 +1042,14 @@ def dry_run_estimate(cfg):
                     opts.append('PHOTOMETRIC=MINISBLACK')
             elif eff_comp == 'WEBP':
                 opts.append('WEBP_LEVEL={}'.format(jq))
+            elif eff_comp in LERC_COMPRESSIONS:
+                opts.append('MAX_Z_ERROR={:g}'.format(mze))
+                if eff_comp == 'LERC_ZSTD':
+                    opts.append('ZSTD_LEVEL={}'.format(
+                        {'fast': 1, 'balanced': 3, 'max': 9}.get(effort, 3) if mode == 'cog' else zstd_level))
+                elif eff_comp == 'LERC_DEFLATE':
+                    opts.append('ZLEVEL={}'.format(
+                        {'fast': 1, 'balanced': 6, 'max': 9}.get(effort, 6) if mode == 'cog' else zlevel))
 
             if eff_comp in ('DEFLATE', 'ZSTD', 'LZW'):
                 pr, _ = resolve_predictor('auto' if (mode == 'cog' or auto_route) else predictor, dtype,

@@ -28,8 +28,12 @@ gdal = None  # injected by rasteropt.worker inside the GDAL engine subprocess
 # Debug only: nothing is shown unless the host sets up logging.
 _log = logging.getLogger(__name__)
 
-COMPRESSIONS = ("DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP")
+COMPRESSIONS = ("DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD")
 LOSSY_COMPRESSIONS = ("JPEG", "WEBP")
+# LERC family: lossless at MAX_Z_ERROR=0, error-bounded above it. No TIFF
+# PREDICTOR (LERC has its own); LERC_DEFLATE / LERC_ZSTD add a second lossless
+# pass whose level is tuned by ZLEVEL / ZSTD_LEVEL respectively.
+LERC_COMPRESSIONS = ("LERC", "LERC_DEFLATE", "LERC_ZSTD")
 PREDICTORS = ("auto", "1", "2", "3")
 BLOCK_SIZES = (256, 512, 1024)
 BIGTIFF_MODES = ("IF_SAFER", "IF_NEEDED", "YES", "NO")
@@ -97,6 +101,7 @@ def build_creation_options(
     has_color_table=False,
     has_alpha=False,
     nbits=None,
+    max_z_error=0.0,
 ):
     """Build GDAL GTiff creationOptions + translate kwargs + diagnostic notes.
 
@@ -171,6 +176,23 @@ def build_creation_options(
             opts.append("PHOTOMETRIC=MINISBLACK")
             notes.append("WARNING: band 4 is not an alpha band - all 4 bands are JPEG-compressed (lossy), "
                          "including band 4; use a lossless codec to keep it exact")
+
+    elif comp in LERC_COMPRESSIONS:
+        try:
+            mze = max(0.0, float(max_z_error or 0.0))
+        except (TypeError, ValueError):
+            mze = 0.0
+        opts.append("MAX_Z_ERROR={:g}".format(mze))
+        # LERC's optional second lossless stage: the level tunes that stage only.
+        if comp == "LERC_ZSTD":
+            opts.append("ZSTD_LEVEL={}".format(max(1, min(22, int(zstd_level)))))
+        elif comp == "LERC_DEFLATE":
+            opts.append("ZLEVEL={}".format(max(1, min(9, int(zlevel)))))
+        if mze > 0:
+            notes.append("LERC error-bounded (lossy): values may change by up to {:g} "
+                         "(MAX_Z_ERROR) - use 0 for lossless".format(mze))
+        else:
+            notes.append("LERC lossless (MAX_Z_ERROR=0)")
 
     if comp in ("DEFLATE", "ZSTD", "LZW"):
         pred, note = resolve_predictor(predictor, dtype_name, has_color_table=has_color_table, nbits=nbits)
@@ -324,6 +346,10 @@ class RasterCompressor:
         zlevel = max(1, min(9, int(cfg.get("zlevel", 6))))
         zstd_level = max(1, min(22, int(cfg.get("zstd_level", 9))))
         jpeg_quality = max(1, min(100, int(cfg.get("jpeg_quality", 85))))
+        try:
+            max_z_error = max(0.0, float(cfg.get("max_z_error", 0) or 0))
+        except (TypeError, ValueError):
+            max_z_error = 0.0
         predictor = str(cfg.get("predictor") or "auto").lower()
         tiled = bool(cfg.get("tiled", True))
         blocksize = int(cfg.get("blocksize", 512))
@@ -433,10 +459,12 @@ class RasterCompressor:
             if compression == "ZSTD"
             else "QUALITY={}".format(jpeg_quality)
             if compression in LOSSY_COMPRESSIONS
+            else "MAX_Z_ERROR={:g}{}".format(max_z_error, "" if max_z_error > 0 else " (lossless)")
+            if compression in LERC_COMPRESSIONS
             else "lossless"
         )
         feedback.push_info("  Compression  : {}  ({})".format(compression, lvl_desc))
-        if compression not in LOSSY_COMPRESSIONS:
+        if compression not in LOSSY_COMPRESSIONS and compression not in LERC_COMPRESSIONS:
             feedback.push_info("  Predictor    : {}".format(predictor.upper()))
         feedback.push_info(
             "  Layout       : {}".format("TILED ({}x{})".format(blocksize, blocksize) if tiled else "STRIPPED")
@@ -521,6 +549,7 @@ class RasterCompressor:
             zlevel=zlevel,
             zstd_level=zstd_level,
             jpeg_quality=jpeg_quality,
+            max_z_error=max_z_error,
             predictor=predictor,
             tiled=tiled,
             blocksize=blocksize,
@@ -761,6 +790,7 @@ class RasterCompressor:
                 zlevel=p["zlevel"],
                 zstd_level=p["zstd_level"],
                 jpeg_quality=p["jpeg_quality"],
+                max_z_error=p.get("max_z_error", 0.0),
                 predictor=eff_pred,
                 tiled=p["tiled"],
                 blocksize=p["blocksize"],
@@ -914,6 +944,13 @@ class RasterCompressor:
                 local_opts["JPEG_QUALITY_OVERVIEW"] = str(p["jpeg_quality"])
             elif comp == "WEBP":
                 local_opts["WEBP_LEVEL_OVERVIEW"] = str(p["jpeg_quality"])
+            elif comp in LERC_COMPRESSIONS:
+                # LERC overviews: match the main MAX_Z_ERROR; no TIFF predictor.
+                try:
+                    mze = max(0.0, float(p.get("max_z_error", 0) or 0))
+                except (TypeError, ValueError):
+                    mze = 0.0
+                local_opts["MAX_Z_ERROR_OVERVIEW"] = "{:g}".format(mze)
             else:
                 pred, _ = resolve_predictor(p["predictor"], dtype_name, has_color_table=has_ct, nbits=nbits)
                 local_opts["PREDICTOR_OVERVIEW"] = pred

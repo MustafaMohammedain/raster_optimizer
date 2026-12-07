@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 """Settings and the error type of the COG engine (used by cog.py and its parts)."""
 
-COMPRESS_NAMES        = ('LZW', 'DEFLATE', 'ZSTD', 'JPEG', 'WEBP')
+COMPRESS_NAMES        = ('LZW', 'DEFLATE', 'ZSTD', 'JPEG', 'WEBP', 'LERC', 'LERC_DEFLATE', 'LERC_ZSTD')
 LOSSY                 = ('JPEG', 'WEBP')
+# LERC family: lossless at MAX_Z_ERROR=0, error-bounded above it. Treated as
+# lossless for the overview strategy; no TIFF predictor.
+LERC_NAMES            = ('LERC', 'LERC_DEFLATE', 'LERC_ZSTD')
 RESAMPLING_NAMES      = ('AUTO', 'AVERAGE', 'NEAREST', 'BILINEAR', 'CUBIC')
 WARP_RESAMPLING_NAMES = ('AUTO', 'AVERAGE', 'BILINEAR', 'CUBIC', 'CUBICSPLINE',
                          'LANCZOS', 'NEAREST', 'MODE')
@@ -33,7 +36,9 @@ STREAM_CACHE_MB  = 256      # floor
 STREAM_TILE_ROWS = 4        # rows of output tiles
 STREAM_SRC_ROWS  = 3        # rows of source blocks (strips / tiles)
 EFFORT_LEVELS    = {'DEFLATE': {'fast': 1, 'balanced': 6, 'max': 9},
-                    'ZSTD':    {'fast': 1, 'balanced': 3, 'max': 9}}
+                    'ZSTD':    {'fast': 1, 'balanced': 3, 'max': 9},
+                    'LERC_DEFLATE': {'fast': 1, 'balanced': 6, 'max': 9},
+                    'LERC_ZSTD':    {'fast': 1, 'balanced': 3, 'max': 9}}
 IF_EXISTS        = ('overwrite', 'skip', 'rename')
 
 

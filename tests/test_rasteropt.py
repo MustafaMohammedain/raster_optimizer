@@ -54,6 +54,19 @@ class TestPureLogic(unittest.TestCase):
             compress.build_creation_options("WEBP", dtype_name="Byte", band_count=1)
         with self.assertRaises(compress.CompressError):
             compress.build_creation_options("JPEG", dtype_name="Float32")
+        # LERC family: MAX_Z_ERROR, second-stage level, and NO TIFF predictor
+        opts, _, _ = compress.build_creation_options("LERC_ZSTD", zstd_level=7, dtype_name="Float32", max_z_error=0.0)
+        self.assertIn("COMPRESS=LERC_ZSTD", opts)
+        self.assertIn("MAX_Z_ERROR=0", opts)
+        self.assertIn("ZSTD_LEVEL=7", opts)
+        self.assertFalse(any(o.startswith("PREDICTOR=") for o in opts))
+        opts, _, _ = compress.build_creation_options("LERC_DEFLATE", zlevel=8, dtype_name="Int16", max_z_error=0.01)
+        self.assertIn("MAX_Z_ERROR=0.01", opts)
+        self.assertIn("ZLEVEL=8", opts)
+        opts, _, _ = compress.build_creation_options("LERC", dtype_name="Float32", max_z_error=0.5)
+        self.assertIn("COMPRESS=LERC", opts)
+        self.assertIn("MAX_Z_ERROR=0.5", opts)
+        self.assertFalse(any(o.startswith("PREDICTOR=") for o in opts))
 
     def test_plan_outputs(self):
         outs, skipped, same = compress.plan_outputs(["C:/a/x.tif", "C:/b/x.tif"], "D:/out", "_c")

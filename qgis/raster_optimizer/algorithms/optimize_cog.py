@@ -7,7 +7,10 @@ from .base import BLOCKSIZES, FOLDER_TYPES, LEVELS, EngineAlgorithm, advanced, i
 
 CODECS = [("AUTO", "Auto-route (a codec for each raster, by its data type)"),
           ("DEFLATE", "DEFLATE (lossless)"), ("ZSTD", "ZSTD (lossless, fast)"), ("LZW", "LZW (lossless)"),
-          ("JPEG", "JPEG (lossy, 8-bit RGB / gray)"), ("WEBP", "WebP (lossy, 8-bit RGB / RGBA)")]
+          ("JPEG", "JPEG (lossy, 8-bit RGB / gray)"), ("WEBP", "WebP (lossy, 8-bit RGB / RGBA)"),
+          ("LERC", "LERC (lossless / error-bounded, any data type)"),
+          ("LERC_DEFLATE", "LERC + DEFLATE (elevation / scientific)"),
+          ("LERC_ZSTD", "LERC + ZSTD (elevation / scientific, fast)")]
 RESAMPLING = ["AUTO", "AVERAGE", "NEAREST", "BILINEAR", "CUBIC"]
 
 
@@ -15,6 +18,7 @@ class OptimizeToCog(EngineAlgorithm):
     CODEC = "CODEC"
     LEVEL = "LEVEL"
     QUALITY = "QUALITY"
+    MAX_Z_ERROR = "MAX_Z_ERROR"
     BLOCKSIZE = "BLOCKSIZE"
     OVERVIEWS = "OVERVIEWS"
     RESAMPLING = "RESAMPLING"
@@ -31,7 +35,7 @@ class OptimizeToCog(EngineAlgorithm):
 
     def tags(self):
         return ["cog", "cloud optimized geotiff", "geotiff", "tiles", "overviews", "pyramids", "web", "stream",
-                "convert"]
+                "convert", "lerc", "dem", "elevation"]
 
     def shortHelpString(self):  # noqa: N802 (QGIS name)
         return ("Writes a Cloud Optimized GeoTIFF (COG) for each raster: a GeoTIFF with internal tiles, "
@@ -54,6 +58,9 @@ class OptimizeToCog(EngineAlgorithm):
                                                      [t for _, t in LEVELS], defaultValue=1))
         self.addParameter(QgsProcessingParameterNumber(self.QUALITY, "Quality (JPEG, WebP)", integer_type(),
                                                        80, minValue=1, maxValue=100))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.MAX_Z_ERROR, "LERC max error per pixel (0 = lossless)",
+            QgsProcessingParameterNumber.Double, 0.0, minValue=0.0))
         self.addParameter(QgsProcessingParameterEnum(self.BLOCKSIZE, "Tile size (px)",
                                                      [str(b) for b in BLOCKSIZES], defaultValue=1))
         self.addParameter(QgsProcessingParameterBoolean(self.OVERVIEWS, "Build overviews", True))
@@ -72,6 +79,7 @@ class OptimizeToCog(EngineAlgorithm):
             compression="DEFLATE" if codec == "AUTO" else codec,
             effort=LEVELS[self.parameterAsEnum(parameters, self.LEVEL, context)][0],
             jpeg_quality=self.parameterAsInt(parameters, self.QUALITY, context),
+            max_z_error=self.parameterAsDouble(parameters, self.MAX_Z_ERROR, context),
             blocksize=BLOCKSIZES[self.parameterAsEnum(parameters, self.BLOCKSIZE, context)],
             overviews=self.parameterAsBool(parameters, self.OVERVIEWS, context),
             resampling=RESAMPLING[self.parameterAsEnum(parameters, self.RESAMPLING, context)],

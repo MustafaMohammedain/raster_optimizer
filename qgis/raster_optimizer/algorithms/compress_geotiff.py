@@ -7,7 +7,10 @@ from .base import BLOCKSIZES, FOLDER_TYPES, EngineAlgorithm, advanced, integer_t
 
 CODECS = [("AUTO", "Auto-route (a codec for each raster, by its data type)"),
           ("DEFLATE", "DEFLATE (lossless)"), ("ZSTD", "ZSTD (lossless, fast)"), ("LZW", "LZW (lossless)"),
-          ("JPEG", "JPEG (lossy, 8-bit RGB / gray)"), ("WEBP", "WebP (lossy, 8-bit RGB / RGBA)")]
+          ("JPEG", "JPEG (lossy, 8-bit RGB / gray)"), ("WEBP", "WebP (lossy, 8-bit RGB / RGBA)"),
+          ("LERC", "LERC (lossless / error-bounded, any data type)"),
+          ("LERC_DEFLATE", "LERC + DEFLATE (elevation / scientific)"),
+          ("LERC_ZSTD", "LERC + ZSTD (elevation / scientific, fast)")]
 PREDICTORS = [("auto", "Auto (by data type)"), ("1", "None (1)"), ("2", "Horizontal (2)"),
               ("3", "Floating point (3)")]
 OVR_RESAMPLING = ["AUTO", "AVERAGE", "NEAREST", "BILINEAR", "CUBIC"]
@@ -18,6 +21,7 @@ class CompressGeoTiff(EngineAlgorithm):
     ZLEVEL = "ZLEVEL"
     ZSTD_LEVEL = "ZSTD_LEVEL"
     QUALITY = "QUALITY"
+    MAX_Z_ERROR = "MAX_Z_ERROR"
     PREDICTOR = "PREDICTOR"
     TILED = "TILED"
     BLOCKSIZE = "BLOCKSIZE"
@@ -35,7 +39,8 @@ class CompressGeoTiff(EngineAlgorithm):
         return "Compress (GeoTIFF)"
 
     def tags(self):
-        return ["geotiff", "compress", "compression", "deflate", "zstd", "lzw", "jpeg", "webp", "predictor", "smaller"]
+        return ["geotiff", "compress", "compression", "deflate", "zstd", "lzw", "jpeg", "webp", "lerc",
+                "predictor", "smaller", "dem", "elevation"]
 
     def shortHelpString(self):  # noqa: N802 (QGIS name)
         return ("Writes each raster as a smaller GeoTIFF, lossless (DEFLATE, ZSTD, LZW) or lossy "
@@ -58,6 +63,9 @@ class CompressGeoTiff(EngineAlgorithm):
                                                        minValue=1, maxValue=22))
         self.addParameter(QgsProcessingParameterNumber(self.QUALITY, "Quality (JPEG, WebP)", integer_type(), 85,
                                                        minValue=1, maxValue=100))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.MAX_Z_ERROR, "LERC max error per pixel (0 = lossless)",
+            QgsProcessingParameterNumber.Double, 0.0, minValue=0.0))
         self.addParameter(QgsProcessingParameterEnum(self.PREDICTOR, "Predictor (DEFLATE, ZSTD, LZW)",
                                                      [t for _, t in PREDICTORS], defaultValue=0))
         self.addParameter(QgsProcessingParameterBoolean(self.TILED, "Tiled", True))
@@ -80,6 +88,7 @@ class CompressGeoTiff(EngineAlgorithm):
             zlevel=self.parameterAsInt(parameters, self.ZLEVEL, context),
             zstd_level=self.parameterAsInt(parameters, self.ZSTD_LEVEL, context),
             jpeg_quality=self.parameterAsInt(parameters, self.QUALITY, context),
+            max_z_error=self.parameterAsDouble(parameters, self.MAX_Z_ERROR, context),
             predictor=PREDICTORS[self.parameterAsEnum(parameters, self.PREDICTOR, context)][0],
             tiled=self.parameterAsBool(parameters, self.TILED, context),
             blocksize=BLOCKSIZES[self.parameterAsEnum(parameters, self.BLOCKSIZE, context)],

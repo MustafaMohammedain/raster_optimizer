@@ -18,9 +18,9 @@ import time
 
 from . import verify
 from .cog_base import (  # noqa: F401  (all re-exported: other modules read cog.<NAME>)
-    COMPRESS_NAMES, LOSSY, RESAMPLING_NAMES, WARP_RESAMPLING_NAMES, WARP_RESAMPLING_GDAL, DEFAULT_FILTER,
-    DEFAULT_SUFFIX, PARALLEL_MAX_RAW_MB, STREAM_RAW_MB, STREAM_CACHE_MB, STREAM_TILE_ROWS, STREAM_SRC_ROWS,
-    EFFORT_LEVELS, IF_EXISTS, COGError)
+    COMPRESS_NAMES, LOSSY, LERC_NAMES, RESAMPLING_NAMES, WARP_RESAMPLING_NAMES, WARP_RESAMPLING_GDAL,
+    DEFAULT_FILTER, DEFAULT_SUFFIX, PARALLEL_MAX_RAW_MB, STREAM_RAW_MB, STREAM_CACHE_MB, STREAM_TILE_ROWS,
+    STREAM_SRC_ROWS, EFFORT_LEVELS, IF_EXISTS, COGError)
 from .cog_clip import ClipMixin
 from .cog_helpers import HelperMixin
 from .cog_plan import PlanMixin
@@ -63,6 +63,11 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
         multithread   = bool(cfg.get('multithread', True))
         cache_mb      = int(cfg.get('cache_mb', 0))
         jpeg_quality  = int(cfg.get('jpeg_quality', 75))
+        try:
+            max_z_error = max(0.0, float(cfg.get('max_z_error', 0) or 0))
+        except (TypeError, ValueError):
+            max_z_error = 0.0
+        self._max_z_error = max_z_error
         effort        = cfg.get('effort') or 'balanced'
         if effort not in ('fast', 'balanced', 'max'):
             effort = 'balanced'
@@ -137,6 +142,13 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
                 'DMD_CREATIONOPTIONLIST') or ''):
             raise COGError('WEBP compression is not available in this GDAL build ({}). '
                            'Use JPEG instead.'.format(gdal.VersionInfo('RELEASE_NAME')))
+
+        if not auto_route and compress in LERC_NAMES and compress not in (
+                gdal.GetDriverByName('COG').GetMetadataItem('DMD_CREATIONOPTIONLIST') or ''):
+            raise COGError('{} compression is not available in this GDAL build ({}). '
+                           'It needs GDAL built with liblerc (and libzstd for LERC_ZSTD). '
+                           'Use DEFLATE or ZSTD instead.'.format(
+                               compress, gdal.VersionInfo('RELEASE_NAME')))
 
         gdal.UseExceptions()
 
@@ -702,8 +714,8 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
         #   3 = floating-point delta (Float16/32/64 - DEMs)
         #   2 = horizontal differencing (integer types)
         #   none for palette, 1-bit and complex rasters (2 is refused for 1-bit)
-        if compress in LOSSY:
-            predictor = None
+        if compress in LOSSY or compress in LERC_NAMES:
+            predictor = None   # LERC carries no TIFF predictor
         else:
             predictor, _ = resolve_predictor('auto', dtype_nm, has_color_table=pal, nbits=nbits)
             if predictor == '1':
@@ -845,6 +857,8 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
             opts.append('LEVEL={}'.format(level))
         elif compress in LOSSY and jpeg_quality != 75:
             opts.append('QUALITY={}'.format(jpeg_quality))
+        if compress in LERC_NAMES:
+            opts.append('MAX_Z_ERROR={:g}'.format(getattr(self, '_max_z_error', 0.0)))
         if sparse_tiles:
             opts.append('SPARSE_OK=TRUE')
 
@@ -862,8 +876,10 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
             # Older GDAL: omit it - overviews then inherit COMPRESS.
             if self._cog_option_supported('OVERVIEW_COMPRESS'):
                 opts.append('OVERVIEW_COMPRESS={}'.format(
-                    compress if compress in LOSSY else
+                    compress if (compress in LOSSY or compress in LERC_NAMES) else
                     'ZSTD' if compress == 'ZSTD' else 'DEFLATE'))
+                if compress in LERC_NAMES and self._cog_option_supported('MAX_Z_ERROR_OVERVIEW'):
+                    opts.append('MAX_Z_ERROR_OVERVIEW={:g}'.format(getattr(self, '_max_z_error', 0.0)))
 
         feedback.pushInfo('  COG opts : {}'.format('  '.join(opts)))
 

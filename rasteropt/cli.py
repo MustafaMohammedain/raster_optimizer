@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import __version__, app, common, compress, engine
+from . import __version__, app, cog_base, common, compress, engine
 
 
 def _add_common_io(p, default_suffix):
@@ -43,12 +43,14 @@ def build_parser():
     # COG
     pc = sub.add_parser("cog", help="Convert rasters to Cloud Optimized GeoTIFF (COG).")
     _add_common_io(pc, "_COG")
-    pc.add_argument("-c", "--compression", choices=("LZW", "DEFLATE", "ZSTD", "JPEG", "WEBP"), default="DEFLATE")
+    pc.add_argument("-c", "--compression", choices=cog_base.COMPRESS_NAMES, default="DEFLATE")
     pc.add_argument("--auto-route", action="store_true",
                     help="Pick the codec per file: JPEG for 8-bit RGB / RGB+alpha, ZSTD for float, "
                          "DEFLATE for palette / 1-bit, ZSTD for the rest (-c is then ignored).")
     pc.add_argument("--effort", choices=("fast", "balanced", "max"), default="balanced")
     pc.add_argument("-q", "--quality", type=int, default=80, help="JPEG / WebP quality 1-100.")
+    pc.add_argument("--max-z-error", type=float, default=0.0,
+                    help="LERC max error per pixel (0 = lossless; e.g. 0.01 = 1 cm for metric DEMs).")
     pc.add_argument("--blocksize", type=int, choices=(256, 512, 1024, 2048), default=512)
     pc.add_argument("--no-overviews", action="store_true", help="Skip building overview pyramid.")
     pc.add_argument("--resampling", choices=("AUTO", "AVERAGE", "NEAREST", "BILINEAR", "CUBIC"), default="AUTO")
@@ -71,6 +73,8 @@ def build_parser():
                     help="Pick the codec per file (same rule as cog --auto-route; -c is then ignored).")
     pg.add_argument("-l", "--level", type=int, default=6, help="DEFLATE ZLEVEL (1-9) or ZSTD_LEVEL (1-22).")
     pg.add_argument("-q", "--quality", type=int, default=85, help="JPEG / WebP quality 1-100.")
+    pg.add_argument("--max-z-error", type=float, default=0.0,
+                    help="LERC max error per pixel (0 = lossless; e.g. 0.01 = 1 cm for metric DEMs).")
     pg.add_argument("--predictor", choices=compress.PREDICTORS, default="auto")
     pg.add_argument("--no-tile", action="store_true", help="Write stripped TIFF instead of tiled.")
     pg.add_argument("--blocksize", type=int, choices=compress.BLOCK_SIZES, default=512)
@@ -185,7 +189,8 @@ def main(argv=None):
         output_folder=os.path.abspath(args.out) if args.out else "", same_folder=not bool(args.out),
         output_suffix=args.suffix, if_exists=args.if_exists, compression=args.compression,
         auto_route=bool(args.auto_route),
-        jpeg_quality=args.quality, blocksize=args.blocksize, sparse_tiles=args.sparse,
+        jpeg_quality=args.quality, max_z_error=getattr(args, "max_z_error", 0.0),
+        blocksize=args.blocksize, sparse_tiles=args.sparse,
         multithread=not args.single_thread, cache_mb=args.cache_mb, files_at_once=args.files_at_once,
     )
     if args.cmd == "cog":
