@@ -25,6 +25,7 @@ import shutil
 import tempfile
 import time
 
+from . import verify
 from .common import DTYPE_BYTES, drive_kind, file_size_bytes, fmt_bytes
 
 gdal = None     # injected by rasteropt.worker
@@ -156,7 +157,10 @@ def run_trial(cfg, fb):
     b1 = ds.GetRasterBand(1)
     dtype = gdal.GetDataTypeName(b1.DataType)
     has_ct = b1.GetColorTable() is not None or b1.GetColorInterpretation() == gdal.GCI_PaletteIndex
-    alpha_last = ds.GetRasterBand(nb).GetColorInterpretation() == gdal.GCI_AlphaBand
+    alpha_last = (
+        ds.GetRasterBand(nb).GetColorInterpretation() == gdal.GCI_AlphaBand
+        and not verify.alpha_looks_like_data(ds)
+    )
     nbits_md = (b1.GetMetadata("IMAGE_STRUCTURE") or {}).get("NBITS")
     nbits = int(nbits_md) if (nbits_md and str(nbits_md).isdigit()) else None
     bps = DTYPE_BYTES.get(dtype, 4)

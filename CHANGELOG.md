@@ -3,6 +3,20 @@
 All notable changes to Raster Optimizer and its QGIS plugin. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 1.0.1 — 2026-12-07
+
+### Shared engine, desktop app, CLI & QGIS plugin
+- **Default existing-file policy (`rename`):** Changed the default `if_exists` policy from `overwrite` to `rename` across the desktop UI, CLI, shared engines, and QGIS plugin (`version=1.0.1`).
+- **Symlink & excluded folder input protection:** Resolved canonical paths (`os.path.realpath`) and checked `os.path.samefile` in `rasteropt.compress.plan_outputs`, `rasteropt.cog_plan._plan_outputs`, and per-file engine guards, and passed excluded `*_COG` / `*_compressed` folder files as `protected_paths` so independent pre-existing files are never overwritten.
+- **NIR-safe 4th-band detection:** Updated `rasteropt.verify.alpha_looks_like_data` (and `rasteropt.bench.run_trial`) to scan across all blocks of an alpha-tagged 8-bit 4th band, check NIR/IR band descriptions, and fail safe to lossless on oversized rasters or read errors.
+
+### RustGIS plugin
+- **Compatibility:** Declare `minRustgisVersion: "0.7.0"` for `mode: "path"` file inputs, and enforce this check in `rustgis/build_plugin.py`.
+- **Symlink & source protection:** Resolve canonical paths (`os.path.realpath`) and check `os.path.samefile` in `plan_output_paths` and engine entry points so symlinks/hardlinks pointing at source files are never overwritten.
+- **Excluded folder outputs protection:** Pass excluded `*_COG` / `*_compressed` files as protected paths to `plan_output_paths` and default `if_exists` to `"rename"` across tools and commands, preventing independent existing files from being overwritten.
+- **NIR-safe 4th-band handling:** Scan the full band (with a large-raster fail-safe and band-description check) instead of a single 512×512 center sample, and add a `fourth_band` parameter (`auto`, `data`, `alpha`) across COG and GeoTIFF compression tools/commands.
+- **Resampling extent & dataset masks:** Use ceiling pixel counts in `_stage_preprocessed_source` so pixel-size resampling covers the full source extent, preserve per-dataset validity masks through `WarpedVRT(..., add_alpha=True)`, store dataset masks internally (`GDAL_TIFF_INTERNAL_MASK="YES"`) in `compress_one_geotiff`, and verify both extent and masks in `_verify_output`.
+
 ## 1.0.0 — 2026-12-06
 
 First public release: the desktop app and the QGIS plugin, both version 1.0.0. Version numbers used

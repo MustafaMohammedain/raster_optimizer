@@ -239,7 +239,7 @@ const DEFAULT_FORM = {
   same_folder: false,
   output_folder: '',
   output_suffix: '_COG',
-  if_exists: 'overwrite',
+  if_exists: 'rename',
   ...ADVANCED_DEFAULTS,
   recursive: false,
   folder_filter: '*.tif;*.tiff;*.img;*.asc;*.jp2;*.vrt',

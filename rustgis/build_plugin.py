@@ -227,6 +227,16 @@ def validate_manifest(
             if pkind == "file":
                 if "files" not in perm_set:
                     problems.append(f"tool '{tid}' param '{pname}' uses kind 'file' without 'files' permission")
+                if p.get("mode") == "path":
+                    min_ver = manifest.get("minRustgisVersion")
+                    parsed_min: tuple[int, ...] | None = None
+                    if isinstance(min_ver, str) and VERSION_RE.match(min_ver.strip()):
+                        parsed_min = tuple(int(part) for part in min_ver.strip().split("."))
+                    if parsed_min is None or parsed_min < (0, 7, 0):
+                        problems.append(
+                            f"tool '{tid}' param '{pname}' uses mode 'path' which requires minRustgisVersion >= 0.7.0 "
+                            f"(got {min_ver!r})"
+                        )
                 exts = p.get("extensions", [])
                 if not isinstance(exts, list) or len(exts) > 16:
                     problems.append(f"tool '{tid}' param '{pname}' extensions must be a list of <= 16 items")

@@ -319,7 +319,7 @@ def _tool_optimize_cog(req: Request) -> ToolOutput:
         raise ValueError(f"Input raster file not found: {src_path}")
 
     suffix = _as_text(req.params.get("suffix"), COG_DEFAULT_SUFFIX) or COG_DEFAULT_SUFFIX
-    if_exists = _as_text(req.params.get("if_exists"), "overwrite") or "overwrite"
+    if_exists = _as_text(req.params.get("if_exists"), "rename") or "rename"
     save_to_temp = _as_bool(req.params.get("save_to_temp"), False)
     out_path, skipped, is_temp = _resolve_single_output(
         str(src_path), _as_text(req.params.get("out_dir"), ""), suffix, if_exists, save_to_temp
@@ -341,6 +341,7 @@ def _tool_optimize_cog(req: Request) -> ToolOutput:
         resampling=_as_text(req.params.get("resampling"), "AUTO"),
         mask_black=_as_bool(req.params.get("mask_black"), False),
         pixel_size=_as_opt_float(req.params.get("pixel_size"), "pixel_size"),
+        fourth_band=_as_text(req.params.get("fourth_band"), "auto"),
         progress=host.progress,
     )
     _record_last_output(res["output"])
@@ -362,7 +363,7 @@ def _tool_optimize_folder(req: Request) -> ToolOutput:
 
     recursive = _as_bool(req.params.get("recursive"), False)
     suffix = _as_text(req.params.get("suffix"), COG_DEFAULT_SUFFIX) or COG_DEFAULT_SUFFIX
-    if_exists = _as_text(req.params.get("if_exists"), "overwrite") or "overwrite"
+    if_exists = _as_text(req.params.get("if_exists"), "rename") or "rename"
     out_dir_raw = _as_text(req.params.get("out_dir"), "")
     out_dir = str(Path(out_dir_raw).expanduser()) if out_dir_raw else None
 
@@ -372,7 +373,12 @@ def _tool_optimize_folder(req: Request) -> ToolOutput:
         raise ValueError(f"No supported raster files found in: {folder}")
 
     out_paths, skipped_idx, same_errors = plan_output_paths(
-        inputs, out_dir, suffix=suffix, if_exists=if_exists, same_folder=not bool(out_dir)
+        inputs,
+        out_dir,
+        suffix=suffix,
+        if_exists=if_exists,
+        same_folder=not bool(out_dir),
+        protected_paths=excluded,
     )
 
     out = ToolOutput()
@@ -409,6 +415,7 @@ def _tool_optimize_folder(req: Request) -> ToolOutput:
                 resampling=_as_text(req.params.get("resampling"), "AUTO"),
                 mask_black=_as_bool(req.params.get("mask_black"), False),
                 pixel_size=_as_opt_float(req.params.get("pixel_size"), "pixel_size"),
+                fourth_band=_as_text(req.params.get("fourth_band"), "auto"),
             )
             done += 1
             last_out = res["output"]
@@ -440,7 +447,7 @@ def _tool_compress_geotiff(req: Request) -> ToolOutput:
         raise ValueError(f"Input raster file not found: {src_path}")
 
     suffix = _as_text(req.params.get("suffix"), COMPRESS_DEFAULT_SUFFIX) or COMPRESS_DEFAULT_SUFFIX
-    if_exists = _as_text(req.params.get("if_exists"), "overwrite") or "overwrite"
+    if_exists = _as_text(req.params.get("if_exists"), "rename") or "rename"
     save_to_temp = _as_bool(req.params.get("save_to_temp"), False)
     out_path, skipped, is_temp = _resolve_single_output(
         str(src_path), _as_text(req.params.get("out_dir"), ""), suffix, if_exists, save_to_temp
@@ -464,6 +471,7 @@ def _tool_compress_geotiff(req: Request) -> ToolOutput:
         overviews=_as_bool(req.params.get("overviews"), False),
         ovr_resampling=_as_text(req.params.get("ovr_resampling"), "AUTO"),
         keep_smaller=_as_bool(req.params.get("keep_smaller"), False),
+        fourth_band=_as_text(req.params.get("fourth_band"), "auto"),
         progress=host.progress,
     )
     if res["status"] == "SKIPPED_LARGER":
@@ -489,7 +497,7 @@ def _tool_compress_folder(req: Request) -> ToolOutput:
 
     recursive = _as_bool(req.params.get("recursive"), False)
     suffix = _as_text(req.params.get("suffix"), COMPRESS_DEFAULT_SUFFIX) or COMPRESS_DEFAULT_SUFFIX
-    if_exists = _as_text(req.params.get("if_exists"), "overwrite") or "overwrite"
+    if_exists = _as_text(req.params.get("if_exists"), "rename") or "rename"
     out_dir_raw = _as_text(req.params.get("out_dir"), "")
     out_dir = str(Path(out_dir_raw).expanduser()) if out_dir_raw else None
 
@@ -499,7 +507,12 @@ def _tool_compress_folder(req: Request) -> ToolOutput:
         raise ValueError(f"No supported raster files found in: {folder}")
 
     out_paths, skipped_idx, same_errors = plan_output_paths(
-        inputs, out_dir, suffix=suffix, if_exists=if_exists, same_folder=not bool(out_dir)
+        inputs,
+        out_dir,
+        suffix=suffix,
+        if_exists=if_exists,
+        same_folder=not bool(out_dir),
+        protected_paths=excluded,
     )
 
     out = ToolOutput()
@@ -538,6 +551,7 @@ def _tool_compress_folder(req: Request) -> ToolOutput:
                 overviews=_as_bool(req.params.get("overviews"), False),
                 ovr_resampling=_as_text(req.params.get("ovr_resampling"), "AUTO"),
                 keep_smaller=_as_bool(req.params.get("keep_smaller"), False),
+                fourth_band=_as_text(req.params.get("fourth_band"), "auto"),
             )
             if res["status"] == "SKIPPED_LARGER":
                 skipped += 1
@@ -610,7 +624,7 @@ def _cmd_optimize_active_cog(req: Request) -> dict[str, Any]:
         out_dir_raw = _as_text(req.params.get("out_dir"), "")
         save_to_temp = _as_bool(req.params.get("save_to_temp"), True) or (staged and not out_dir_raw)
         suffix = _as_text(req.params.get("suffix"), COG_DEFAULT_SUFFIX) or COG_DEFAULT_SUFFIX
-        if_exists = _as_text(req.params.get("if_exists"), "overwrite") or "overwrite"
+        if_exists = _as_text(req.params.get("if_exists"), "rename") or "rename"
         add_to_map = _as_bool(req.params.get("add_to_map"), True)
 
         out_path, skipped, is_temp = _resolve_single_output(
@@ -632,6 +646,7 @@ def _cmd_optimize_active_cog(req: Request) -> dict[str, Any]:
             resampling=_as_text(req.params.get("resampling"), "AUTO"),
             mask_black=_as_bool(req.params.get("mask_black"), False),
             pixel_size=_as_opt_float(req.params.get("pixel_size"), "pixel_size"),
+            fourth_band=_as_text(req.params.get("fourth_band"), "auto"),
         )
         resolved = Path(res["output"]).resolve()
         _record_last_output(str(resolved))
@@ -680,7 +695,7 @@ def _cmd_compress_active(req: Request) -> dict[str, Any]:
         out_dir_raw = _as_text(req.params.get("out_dir"), "")
         save_to_temp = _as_bool(req.params.get("save_to_temp"), True) or (staged and not out_dir_raw)
         suffix = _as_text(req.params.get("suffix"), COMPRESS_DEFAULT_SUFFIX) or COMPRESS_DEFAULT_SUFFIX
-        if_exists = _as_text(req.params.get("if_exists"), "overwrite") or "overwrite"
+        if_exists = _as_text(req.params.get("if_exists"), "rename") or "rename"
         add_to_map = _as_bool(req.params.get("add_to_map"), True)
 
         out_path, skipped, is_temp = _resolve_single_output(
@@ -704,6 +719,7 @@ def _cmd_compress_active(req: Request) -> dict[str, Any]:
             overviews=_as_bool(req.params.get("overviews"), False),
             ovr_resampling=_as_text(req.params.get("ovr_resampling"), "AUTO"),
             keep_smaller=_as_bool(req.params.get("keep_smaller"), False),
+            fourth_band=_as_text(req.params.get("fourth_band"), "auto"),
         )
         if res["status"] == "SKIPPED_LARGER":
             msg = f"### Kept Original: {layer_name}\n" + "\n".join(f"- {n}" for n in res["notes"])

@@ -1,7 +1,7 @@
 {
   "id": "raster-optimizer",
   "name": "Raster Optimizer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Create Cloud Optimized GeoTIFFs (COGs), compress GeoTIFFs with Auto-route and exact codec/predictor controls, inspect COG structure, and benchmark codecs.",
   "author": "Mustafa Mohammedain",
   "homepage": "https://github.com/MustafaMohammedain/raster_optimizer",
@@ -13,7 +13,7 @@
     "requirements": "requirements.txt"
   },
   "run": ["python", "main.py"],
-  "minRustgisVersion": "0.6.0",
+  "minRustgisVersion": "0.7.0",
   "permissions": ["files", "edit"],
   "tools": [
     {
@@ -37,6 +37,14 @@
           "kind": "choice",
           "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
           "default": "AUTO"
+        },
+        {
+          "name": "fourth_band",
+          "label": "4th band handling (4-band 8-bit)",
+          "help": "AUTO keeps ambiguous or non-binary 4th bands lossless (NIR-safe); choose 'alpha' for transparency or 'data' to force lossless 4-band data.",
+          "kind": "choice",
+          "choices": ["auto", "data", "alpha"],
+          "default": "auto"
         },
         {
           "name": "effort",
@@ -106,7 +114,7 @@
           "label": "If output exists",
           "kind": "choice",
           "choices": ["overwrite", "skip", "rename"],
-          "default": "overwrite"
+          "default": "rename"
         }
       ]
     },
@@ -136,6 +144,14 @@
           "default": "AUTO"
         },
         {
+          "name": "fourth_band",
+          "label": "4th band handling (4-band 8-bit)",
+          "help": "AUTO keeps ambiguous or non-binary 4th bands lossless (NIR-safe); choose 'alpha' for transparency or 'data' to force lossless 4-band data.",
+          "kind": "choice",
+          "choices": ["auto", "data", "alpha"],
+          "default": "auto"
+        },
+        {
           "name": "effort",
           "label": "Compression effort (DEFLATE, ZSTD)",
           "kind": "choice",
@@ -197,7 +213,7 @@
           "label": "If output exists",
           "kind": "choice",
           "choices": ["overwrite", "skip", "rename"],
-          "default": "overwrite"
+          "default": "rename"
         }
       ]
     },
@@ -221,6 +237,14 @@
           "kind": "choice",
           "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
           "default": "AUTO"
+        },
+        {
+          "name": "fourth_band",
+          "label": "4th band handling (4-band 8-bit)",
+          "help": "AUTO keeps ambiguous or non-binary 4th bands lossless (NIR-safe); choose 'alpha' for transparency or 'data' to force lossless 4-band data.",
+          "kind": "choice",
+          "choices": ["auto", "data", "alpha"],
+          "default": "auto"
         },
         {
           "name": "zlevel",
@@ -302,7 +326,7 @@
           "label": "If output exists",
           "kind": "choice",
           "choices": ["overwrite", "skip", "rename"],
-          "default": "overwrite"
+          "default": "rename"
         }
       ]
     },
@@ -330,6 +354,14 @@
           "kind": "choice",
           "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
           "default": "AUTO"
+        },
+        {
+          "name": "fourth_band",
+          "label": "4th band handling (4-band 8-bit)",
+          "help": "AUTO keeps ambiguous or non-binary 4th bands lossless (NIR-safe); choose 'alpha' for transparency or 'data' to force lossless 4-band data.",
+          "kind": "choice",
+          "choices": ["auto", "data", "alpha"],
+          "default": "auto"
         },
         {
           "name": "zlevel",
@@ -405,7 +437,7 @@
           "label": "If output exists",
           "kind": "choice",
           "choices": ["overwrite", "skip", "rename"],
-          "default": "overwrite"
+          "default": "rename"
         }
       ]
     },
@@ -444,7 +476,7 @@
       "label": "Optimize\nActive (COG)",
       "help": "Convert an open RustGIS raster layer to a verified Cloud Optimized GeoTIFF (to a temporary file by default) and add it to the map.",
       "icon": "buffer",
-      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"effort\"?: \"string\", \"quality\"?: \"number\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"resampling\"?: \"string\", \"mask_black\"?: \"bool\", \"pixel_size\"?: \"number\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
+      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"fourth_band\"?: \"string\", \"effort\"?: \"string\", \"quality\"?: \"number\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"resampling\"?: \"string\", \"mask_black\"?: \"bool\", \"pixel_size\"?: \"number\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
       "form": [
         {
           "name": "layer",
@@ -458,6 +490,14 @@
           "kind": "choice",
           "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
           "default": "AUTO"
+        },
+        {
+          "name": "fourth_band",
+          "label": "4th band handling (4-band 8-bit)",
+          "help": "AUTO keeps ambiguous or non-binary 4th bands lossless (NIR-safe); choose 'alpha' for transparency or 'data' to force lossless 4-band data.",
+          "kind": "choice",
+          "choices": ["auto", "data", "alpha"],
+          "default": "auto"
         },
         {
           "name": "effort",
@@ -537,7 +577,7 @@
       "label": "Compress\nActive",
       "help": "Compress an open RustGIS raster layer to a smaller GeoTIFF with exact codec/predictor settings and optional size guard.",
       "icon": "bookmark",
-      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"zlevel\"?: \"number\", \"zstd_level\"?: \"number\", \"quality\"?: \"number\", \"predictor\"?: \"string\", \"tiled\"?: \"bool\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"keep_smaller\"?: \"bool\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
+      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"fourth_band\"?: \"string\", \"zlevel\"?: \"number\", \"zstd_level\"?: \"number\", \"quality\"?: \"number\", \"predictor\"?: \"string\", \"tiled\"?: \"bool\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"keep_smaller\"?: \"bool\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
       "form": [
         {
           "name": "layer",
@@ -551,6 +591,14 @@
           "kind": "choice",
           "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
           "default": "AUTO"
+        },
+        {
+          "name": "fourth_band",
+          "label": "4th band handling (4-band 8-bit)",
+          "help": "AUTO keeps ambiguous or non-binary 4th bands lossless (NIR-safe); choose 'alpha' for transparency or 'data' to force lossless 4-band data.",
+          "kind": "choice",
+          "choices": ["auto", "data", "alpha"],
+          "default": "auto"
         },
         {
           "name": "zlevel",

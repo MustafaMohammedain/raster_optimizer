@@ -77,6 +77,29 @@ def file_size_bytes(path):
         return 0
 
 
+def path_key(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def real_path_key(path):
+    return os.path.normcase(os.path.realpath(os.path.abspath(path)))
+
+
+def same_existing_file(p1, p2):
+    try:
+        return os.path.exists(p1) and os.path.exists(p2) and os.path.samefile(p1, p2)
+    except OSError:
+        return False
+
+
+def paths_refer_to_same_file(p1, p2):
+    return (
+        path_key(p1) == path_key(p2)
+        or real_path_key(p1) == real_path_key(p2)
+        or same_existing_file(p1, p2)
+    )
+
+
 def compute_savings(original_bytes, final_bytes):
     """Return dict with original/final/saved bytes, reduction_pct, ratio, grew."""
     orig = max(0, int(original_bytes or 0))

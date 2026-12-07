@@ -25,7 +25,7 @@ from .cog_clip import ClipMixin
 from .cog_helpers import HelperMixin
 from .cog_plan import PlanMixin
 from .common import (BufferedFeedback as _BufferedFeedback, compute_savings,
-                     file_size_bytes, fmt_bytes, gather_inputs, route_codec)
+                     file_size_bytes, fmt_bytes, gather_inputs, paths_refer_to_same_file, route_codec)
 from .compress import replace_output, resolve_predictor
 
 # Debug only: nothing is shown unless the host sets up logging.
@@ -81,9 +81,9 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
         output_suffix = cfg.get('output_suffix')
         if output_suffix is None:
             output_suffix = DEFAULT_SUFFIX
-        if_exists     = cfg.get('if_exists') or 'overwrite'
+        if_exists     = cfg.get('if_exists') or 'rename'
         if if_exists not in IF_EXISTS:
-            if_exists = 'overwrite'
+            if_exists = 'rename'
         mask_black    = bool(cfg.get('mask_black', False))
         bigtiff       = str(cfg.get('bigtiff') or 'IF_SAFER').upper()
         if bigtiff not in ('IF_SAFER', 'IF_NEEDED', 'YES', 'NO'):
@@ -254,7 +254,8 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
 
         # ── output names / existing outputs ───────────────────────────────────
         out_paths, skipped = self._plan_outputs(
-            input_paths, output_folder, output_suffix, if_exists, blocksize, feedback)
+            input_paths, output_folder, output_suffix, if_exists, blocksize, feedback,
+            protected_paths=own_outputs)
         for idx in skipped:
             stem = os.path.splitext(os.path.basename(input_paths[idx]))[0]
             out_mb = self._file_mb(out_paths[idx])
@@ -454,7 +455,7 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
         cleanup  = []
         n_steps  = 3 if build_ovr else 2
 
-        if os.path.normcase(os.path.abspath(output_path)) == os.path.normcase(os.path.abspath(input_path)):
+        if paths_refer_to_same_file(output_path, input_path):
             raise COGError('The output would overwrite the source file - '
                            'set a suffix or another output folder.')
 

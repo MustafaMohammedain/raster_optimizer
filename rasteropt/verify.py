@@ -31,27 +31,50 @@ def snapshot(ds):
     )
 
 
-def alpha_looks_like_data(ds, window=512):
-    """True when the last band is marked as alpha but most of its values are
-    neither 0 nor 255 in a centre window - typical of a data band (NIR, ...)
-    that was labelled alpha (GDAL labels band 4 of a plain 4-band 8-bit
-    GeoTIFF as alpha by default).  A real alpha band is almost all 0 / 255."""
+_ALPHA_SCAN_MAX_PIXELS = 32_000_000
+_NIR_DESC_TOKENS = ("nir", "near_ir", "near-ir", "infrared", "swir", "rededge", "red_edge", "thermal")
+
+
+def alpha_looks_like_data(ds, window=512, max_pixels=_ALPHA_SCAN_MAX_PIXELS):
+    """True when the last band is marked as alpha but holds data rather than
+    strictly binary 0/255 transparency (typical of RGB+NIR saved with GDAL
+    defaults). Scans across the full band and fails safe to True on errors
+    or oversized rasters so intermediate data values are never lost."""
     nb = ds.RasterCount
     if nb < 2:
         return False
     b = ds.GetRasterBand(nb)
-    if b.GetColorInterpretation() != gdal.GCI_AlphaBand or b.DataType != gdal.GDT_Byte:
+    if b.GetColorInterpretation() != gdal.GCI_AlphaBand:
         return False
+    if b.DataType != gdal.GDT_Byte:
+        return True
+    desc = (b.GetDescription() or "").strip().lower()
+    if any(tok in desc for tok in _NIR_DESC_TOKENS):
+        return True
     w, h = ds.RasterXSize, ds.RasterYSize
-    xs, ys = min(w, window), min(h, window)
+    if w * h > max_pixels:
+        return True
     try:
-        data = b.ReadRaster((w - xs) // 2, (h - ys) // 2, xs, ys)
+        bx, by = b.GetBlockSize()
     except Exception:
-        return False
-    if not data:
-        return False
-    partial = len(data) - data.count(0) - data.count(255)
-    return partial > 0.5 * len(data)
+        bx, by = 512, 512
+    step_x = max(1, min(w, bx or 512))
+    step_y = max(1, min(h, by or 512))
+    if step_x == w and step_y < 512:
+        step_y = min(h, 512)
+    try:
+        for yoff in range(0, h, step_y):
+            ys = min(step_y, h - yoff)
+            for xoff in range(0, w, step_x):
+                xs = min(step_x, w - xoff)
+                data = b.ReadRaster(xoff, yoff, xs, ys)
+                if not data:
+                    return True
+                if len(data) != data.count(0) + data.count(255):
+                    return True
+    except Exception:
+        return True
+    return False
 
 
 def _same_number(a, b):

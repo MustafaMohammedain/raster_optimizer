@@ -23,7 +23,7 @@ def _add_common_io(p, default_suffix):
     p.add_argument("inputs", nargs="+", help="Input raster files or folders.")
     p.add_argument("-o", "--out", default="", help="Output folder (omit to save next to each input).")
     p.add_argument("--suffix", default=default_suffix, help="Output filename suffix (default: {}).".format(default_suffix))
-    p.add_argument("--if-exists", choices=common.IF_EXISTS_MODES, default="overwrite", help="Existing file policy.")
+    p.add_argument("--if-exists", choices=common.IF_EXISTS_MODES, default="rename", help="Existing file policy.")
     p.add_argument("--recursive", action="store_true", help="Include subfolders when an input is a folder.")
     p.add_argument("--filter", default=common.DEFAULT_FILTER, help="Semicolon-separated wildcards for folders.")
     p.add_argument("--single-thread", action="store_true", help="Disable GDAL multithreading.")

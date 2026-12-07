@@ -19,7 +19,9 @@ import time
 from . import verify
 from .common import (DTYPE_BYTES, IF_EXISTS_MODES, BufferedFeedback as _BufferedFeedback,
                      compute_savings, detect_slow_drives, detect_system_resources,
-                     file_size_bytes, fmt_bytes, fmt_time, gather_inputs, route_codec)
+                     file_size_bytes, fmt_bytes, fmt_time, gather_inputs, path_key,
+                     paths_refer_to_same_file, real_path_key, route_codec,
+                     same_existing_file)
 
 gdal = None  # injected by rasteropt.worker inside the GDAL engine subprocess
 
@@ -196,7 +198,7 @@ def build_creation_options(
     return opts, extra, notes
 
 
-def plan_outputs(input_paths, output_folder, suffix=DEFAULT_SUFFIX, if_exists="overwrite", same_folder=False, exists_fn=None, valid_fn=None):
+def plan_outputs(input_paths, output_folder, suffix=DEFAULT_SUFFIX, if_exists="rename", same_folder=False, exists_fn=None, valid_fn=None, protected_paths=None):
     """Compute non-colliding output paths and skipped indexes.
 
     Returns ``(out_paths, skipped_indexes, same_file_errors)`` where:
@@ -208,47 +210,79 @@ def plan_outputs(input_paths, output_folder, suffix=DEFAULT_SUFFIX, if_exists="o
     ``_3`` ... like two inputs with the same name), so no input is
     overwritten before it is read.
     """
+    use_os_samefile = exists_fn is None or exists_fn is os.path.exists
     exists_fn = exists_fn or os.path.exists
-    if_exists = if_exists if if_exists in IF_EXISTS_MODES else "overwrite"
+    if_exists = if_exists if if_exists in IF_EXISTS_MODES else "rename"
     sfx = "" if suffix is None else str(suffix)
     out_dir_global = os.path.normpath(output_folder) if (output_folder and not same_folder) else ""
 
-    def key(path):
-        return os.path.normcase(os.path.abspath(path))
+    src_norms = [os.path.normpath(p) for p in input_paths]
+    src_keys = [path_key(p) for p in src_norms]
+    src_reals = [real_path_key(p) for p in src_norms]
 
-    inputs = {key(os.path.normpath(p)) for p in input_paths}
+    prot_norms = [os.path.normpath(p) for p in (protected_paths or ())]
+    prot_keys = {path_key(p) for p in prot_norms}
+    prot_reals = {real_path_key(p) for p in prot_norms}
+
     out_paths = []
     skipped = []
     same_errors = {}
-    taken = set()
+    taken_keys = set()
+    taken_reals = set()
 
-    for idx, src in enumerate(input_paths):
-        src_norm = os.path.normpath(src)
-        src_key = key(src_norm)
+    for idx, src_norm in enumerate(src_norms):
+        src_key = src_keys[idx]
+        src_real = src_reals[idx]
+
+        def _same(p1, p2):
+            return use_os_samefile and same_existing_file(p1, p2)
+
+        def _matches_self(cand):
+            return path_key(cand) == src_key or real_path_key(cand) == src_real or _same(src_norm, cand)
+
+        def _matches_other_input(cand):
+            ck = path_key(cand)
+            cr = real_path_key(cand)
+            for j, other_norm in enumerate(src_norms):
+                if j == idx:
+                    continue
+                if ck == src_keys[j] or cr == src_reals[j] or _same(other_norm, cand):
+                    return True
+            return False
+
+        def _matches_protected(cand):
+            if not prot_norms:
+                return False
+            if path_key(cand) in prot_keys or real_path_key(cand) in prot_reals:
+                return True
+            return any(_same(pp, cand) for pp in prot_norms)
+
         stem = os.path.splitext(os.path.basename(src_norm))[0]
         target_dir = os.path.dirname(src_norm) if (same_folder or not out_dir_global) else out_dir_global
         base = os.path.join(target_dir, stem + sfx)
         out = base + ".tif"
         n = 1
         while (
-            key(out) in taken
-            or (key(out) in inputs and key(out) != src_key)
-            or (if_exists == "rename" and exists_fn(out))
+            path_key(out) in taken_keys
+            or real_path_key(out) in taken_reals
+            or _matches_other_input(out)
+            or (if_exists != "skip" and _matches_protected(out))
+            or (if_exists == "rename" and exists_fn(out) and not _matches_self(out))
         ):
             n += 1
             out = "{}_{}.tif".format(base, n)
-        out_abs = key(out)
-        taken.add(out_abs)
+        taken_keys.add(path_key(out))
+        taken_reals.add(real_path_key(out))
         out_paths.append(os.path.normpath(out))
 
-        if out_abs == src_key:
+        if _matches_self(out):
             same_errors[idx] = (
                 "Output would overwrite the source file — set a non-empty suffix or choose a different output folder."
             )
             continue
 
         if if_exists == "skip" and exists_fn(out):
-            ok = valid_fn(out) if valid_fn is not None else (file_size_bytes(out) > 0)
+            ok = _matches_protected(out) or (valid_fn(out) if valid_fn is not None else (file_size_bytes(out) > 0))
             if ok:
                 skipped.append(idx)
 
@@ -315,9 +349,9 @@ class RasterCompressor:
         if not same_folder and not output_folder:
             raise CompressError("Choose an output folder (or enable 'Save next to source file').")
         output_suffix = DEFAULT_SUFFIX if cfg.get("output_suffix") is None else str(cfg.get("output_suffix"))
-        if_exists = str(cfg.get("if_exists") or "overwrite")
+        if_exists = str(cfg.get("if_exists") or "rename")
         if if_exists not in IF_EXISTS_MODES:
-            if_exists = "overwrite"
+            if_exists = "rename"
 
         # Collect input paths (folder scans leave out earlier outputs of this tool)
         own_outputs = []
@@ -434,6 +468,7 @@ class RasterCompressor:
             if_exists=if_exists,
             same_folder=same_folder,
             valid_fn=self._output_valid,
+            protected_paths=own_outputs,
         )
 
         results = []
@@ -638,6 +673,10 @@ class RasterCompressor:
         return len(ok_rows), n_files, len(skip_rows)
 
     def _compress_one(self, src_path, out_path, fb, p):
+        if paths_refer_to_same_file(src_path, out_path):
+            raise CompressError(
+                "Output would overwrite the source file — set a non-empty suffix or choose a different output folder."
+            )
         fb.set_stage("Opening source")
         src_ds = gdal.Open(src_path, gdal.GA_ReadOnly)
         if src_ds is None:

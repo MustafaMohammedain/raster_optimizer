@@ -7,7 +7,7 @@ import os
 import sys
 
 from .cog_base import PARALLEL_MAX_RAW_MB
-from .common import drive_kind
+from .common import drive_kind, path_key, real_path_key, same_existing_file
 
 # Debug only: nothing is shown unless the host sets up logging.
 _log = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ class PlanMixin:
     # ══════════════════════════════════════════════════════════════════════════
     # Output names
     # ══════════════════════════════════════════════════════════════════════════
-    def _plan_outputs(self, paths, output_folder, suffix, if_exists, blocksize, feedback):
+    def _plan_outputs(self, paths, output_folder, suffix, if_exists, blocksize, feedback, protected_paths=None):
         """
         Returns (out_paths, skipped_indexes).
         if_exists: 'overwrite' | 'skip' | 'rename' (name_2.tif, name_3.tif, ...).
@@ -30,28 +30,64 @@ class PlanMixin:
         has its overviews - an unfinished file from a force-stop is
         converted again.
         """
-        def key(path):
-            return os.path.normcase(os.path.abspath(path))
+        src_norms = [os.path.normpath(p) for p in paths]
+        src_keys = [path_key(p) for p in src_norms]
+        src_reals = [real_path_key(p) for p in src_norms]
 
-        inputs = {key(p) for p in paths}
-        out_paths, skipped, taken = [], [], set()
-        for idx, pth in enumerate(paths):
-            stem = os.path.splitext(os.path.basename(pth))[0]
-            target_dir = (os.path.dirname(os.path.abspath(pth))
+        prot_norms = [os.path.normpath(p) for p in (protected_paths or ())]
+        prot_keys = {path_key(p) for p in prot_norms}
+        prot_reals = {real_path_key(p) for p in prot_norms}
+
+        out_paths, skipped, taken_keys, taken_reals = [], [], set(), set()
+        for idx, src_norm in enumerate(src_norms):
+            src_key = src_keys[idx]
+            src_real = src_reals[idx]
+
+            def _matches_self(cand):
+                return (
+                    path_key(cand) == src_key
+                    or real_path_key(cand) == src_real
+                    or same_existing_file(src_norm, cand)
+                )
+
+            def _matches_other_input(cand):
+                ck = path_key(cand)
+                cr = real_path_key(cand)
+                for j, other_norm in enumerate(src_norms):
+                    if j == idx:
+                        continue
+                    if ck == src_keys[j] or cr == src_reals[j] or same_existing_file(other_norm, cand):
+                        return True
+                return False
+
+            def _matches_protected(cand):
+                if not prot_norms:
+                    return False
+                if path_key(cand) in prot_keys or real_path_key(cand) in prot_reals:
+                    return True
+                return any(same_existing_file(pp, cand) for pp in prot_norms)
+
+            stem = os.path.splitext(os.path.basename(src_norm))[0]
+            target_dir = (os.path.dirname(os.path.abspath(src_norm))
                           if getattr(self, '_same_folder', False) else output_folder)
             base = os.path.join(target_dir, stem + suffix)
             out, n = base + '.tif', 1
-            while (key(out) in taken or
-                   (key(out) in inputs and key(out) != key(pth)) or
-                   (if_exists == 'rename' and os.path.exists(out))):
+            while (
+                path_key(out) in taken_keys
+                or real_path_key(out) in taken_reals
+                or _matches_other_input(out)
+                or (if_exists != 'skip' and _matches_protected(out))
+                or (if_exists == 'rename' and os.path.exists(out) and not _matches_self(out))
+            ):
                 n += 1
                 out = '{}_{}.tif'.format(base, n)
-            taken.add(key(out))
+            taken_keys.add(path_key(out))
+            taken_reals.add(real_path_key(out))
             out_paths.append(out)
-            if key(out) == key(pth):
+            if _matches_self(out):
                 continue        # reported as an error by _process_one
             if if_exists == 'skip' and os.path.exists(out):
-                if self._output_complete(out, blocksize):
+                if _matches_protected(out) or self._output_complete(out, blocksize):
                     skipped.append(idx)
                     feedback.pushInfo('  Skip    : {}  (exists: {})'.format(stem, os.path.basename(out)))
                 else:

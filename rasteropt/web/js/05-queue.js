@@ -59,7 +59,7 @@ function renderTelemetry() {
   }
   const first = files[0];
   if (first) parts.push(`Named ${stemName(first.path)}${S.form.output_suffix ?? ''}.tif${fileCount > 1 ? ' and so on' : ''}`);
-  parts.push(`if a file exists: ${IF_EXISTS_WORDS[S.form.if_exists] || IF_EXISTS_WORDS.overwrite}`);
+  parts.push(`if a file exists: ${IF_EXISTS_WORDS[S.form.if_exists] || IF_EXISTS_WORDS.rename}`);
   detail.textContent = parts.join(' · ');
 }
 

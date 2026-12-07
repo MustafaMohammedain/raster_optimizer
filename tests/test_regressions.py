@@ -17,12 +17,13 @@ import time
 import unittest
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR))
 
 from rasteropt import app as ro_app  # noqa: E402
-from rasteropt import bench, common, compress, engine  # noqa: E402
+from rasteropt import bench, common, compress, engine, verify  # noqa: E402
 
 
 def web_js():
@@ -101,6 +102,145 @@ class TestPlanningAndRouting(unittest.TestCase):
         fb.done(1, 4, 2)
         self.assertEqual(fb.failed, 1)
         self.assertEqual(lines[-1], "D|1|4|2|1")
+
+    def test_plan_outputs_protects_symlinks_and_excluded_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            img = os.path.join(td, "image.tif")
+            existing = os.path.join(td, "image_compressed.tif")
+            Path(img).write_text("x", encoding="utf-8")
+            Path(existing).write_text("existing", encoding="utf-8")
+
+            orig_realpath = os.path.realpath
+
+            def fake_realpath(p):
+                if os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(img)):
+                    return existing
+                return orig_realpath(p)
+
+            with mock.patch("os.path.realpath", side_effect=fake_realpath):
+                for mode in ("overwrite", "skip", "rename"):
+                    _, _, same = compress.plan_outputs([img], None, suffix="_compressed", if_exists=mode, same_folder=True)
+                    self.assertIn(0, same)
+
+            # samefile identity protection
+            other = os.path.join(td, "alias.tif")
+            other_out = os.path.join(td, "alias_compressed.tif")
+            Path(other).write_text("a", encoding="utf-8")
+            Path(other_out).write_text("b", encoding="utf-8")
+            orig_samefile = os.path.samefile
+
+            def fake_samefile(p1, p2):
+                pair = {os.path.normcase(os.path.abspath(p1)), os.path.normcase(os.path.abspath(p2))}
+                want = {os.path.normcase(os.path.abspath(other)), os.path.normcase(os.path.abspath(other_out))}
+                if pair == want:
+                    return True
+                return orig_samefile(p1, p2)
+
+            with mock.patch("os.path.samefile", side_effect=fake_samefile):
+                for mode in ("overwrite", "skip", "rename"):
+                    _, _, same = compress.plan_outputs([other], None, suffix="_compressed", if_exists=mode, same_folder=True)
+                    self.assertIn(0, same)
+
+            # Excluded pre-existing file protection
+            outs_def, skipped_def, same_def = compress.plan_outputs(
+                [img], None, suffix="_compressed", same_folder=True, protected_paths=[existing]
+            )
+            self.assertEqual(os.path.basename(outs_def[0]), "image_compressed_2.tif")
+            self.assertEqual(skipped_def, [])
+            self.assertEqual(same_def, {})
+
+            outs_ow, skipped_ow, same_ow = compress.plan_outputs(
+                [img], None, suffix="_compressed", if_exists="overwrite", same_folder=True, protected_paths=[existing]
+            )
+            self.assertEqual(os.path.basename(outs_ow[0]), "image_compressed_2.tif")
+            self.assertEqual(skipped_ow, [])
+            self.assertEqual(same_ow, {})
+
+            outs_sk, skipped_sk, same_sk = compress.plan_outputs(
+                [img], None, suffix="_compressed", if_exists="skip", same_folder=True, protected_paths=[existing]
+            )
+            self.assertEqual(os.path.basename(outs_sk[0]), "image_compressed.tif")
+            self.assertEqual(skipped_sk, [0])
+            self.assertEqual(same_sk, {})
+
+    def test_alpha_looks_like_data_scans_beyond_center_and_fails_safe(self):
+        class FakeGdal:
+            GCI_AlphaBand = 6
+            GCI_Undefined = 0
+            GDT_Byte = 1
+            GDT_UInt16 = 2
+
+        class FakeBand:
+            def __init__(self, w, h, block_fn, *, interp=6, dtype=1, desc=""):
+                self._w = w
+                self._h = h
+                self._block_fn = block_fn
+                self._interp = interp
+                self.DataType = dtype
+                self._desc = desc
+
+            def GetColorInterpretation(self):
+                return self._interp
+
+            def GetDescription(self):
+                return self._desc
+
+            def GetBlockSize(self):
+                return 256, 256
+
+            def ReadRaster(self, xoff, yoff, xs, ys):
+                return self._block_fn(xoff, yoff, xs, ys)
+
+        class FakeDS:
+            def __init__(self, band):
+                self.RasterCount = 4
+                self.RasterXSize = band._w
+                self.RasterYSize = band._h
+                self._band = band
+
+            def GetRasterBand(self, _i):
+                return self._band
+
+        saved_gdal = verify.gdal
+        verify.gdal = FakeGdal
+        try:
+            # 1) Binary center, non-binary outer block -> True (treat as data)
+            def outer_nir(xoff, yoff, xs, ys):
+                if xoff == 0 and yoff == 0:
+                    return bytes([120] * (xs * ys))
+                return bytes([255] * (xs * ys))
+
+            self.assertTrue(verify.alpha_looks_like_data(FakeDS(FakeBand(1024, 1024, outer_nir))))
+
+            # 2) All blocks strictly 0/255 -> False (real alpha)
+            self.assertFalse(
+                verify.alpha_looks_like_data(
+                    FakeDS(FakeBand(512, 512, lambda _x, _y, xs, ys: bytes([0, 255] * ((xs * ys) // 2))))
+                )
+            )
+
+            # 3) Read exception -> True (fail-safe to lossless)
+            def boom(_x, _y, _xs, _ys):
+                raise RuntimeError("read failed")
+
+            self.assertTrue(verify.alpha_looks_like_data(FakeDS(FakeBand(512, 512, boom))))
+
+            # 4) NIR band description -> True even without reading pixels
+            self.assertTrue(
+                verify.alpha_looks_like_data(
+                    FakeDS(FakeBand(512, 512, lambda _x, _y, xs, ys: bytes([255] * (xs * ys)), desc="NIR"))
+                )
+            )
+
+            # 5) Exceeds max_pixels -> True (fail-safe to lossless)
+            self.assertTrue(
+                verify.alpha_looks_like_data(
+                    FakeDS(FakeBand(512, 512, lambda _x, _y, xs, ys: bytes([255] * (xs * ys)))),
+                    max_pixels=1000,
+                )
+            )
+        finally:
+            verify.gdal = saved_gdal
 
 
 class TestServerAndWebContract(unittest.TestCase):

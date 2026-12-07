@@ -70,6 +70,9 @@ from rasteropt.common import (  # noqa: E402
 COMPRESS_DEFAULT_SUFFIX = "_compressed"
 BLOCK_SIZES = (256, 512, 1024)
 PREDICTORS = ("auto", "1", "2", "3")
+FOURTH_BAND_MODES = ("auto", "data", "alpha")
+_ALPHA_SCAN_MAX_PIXELS = 32_000_000
+_NIR_DESC_TOKENS = ("nir", "near_ir", "near-ir", "infrared", "swir", "rededge", "red_edge", "thermal")
 
 _RIO_TO_GDAL_DTYPE = {
     "uint8": "Byte",
@@ -166,33 +169,86 @@ def _band_nbits(ds: rasterio.DatasetReader) -> int | None:
     return int(raw) if raw and str(raw).isdigit() else None
 
 
-def _alpha_looks_like_data(ds: rasterio.DatasetReader, window_px: int = 512) -> bool:
-    """True when the last band is marked alpha but >50% of centre pixels are neither 0 nor 255."""
+def _inspect_fourth_band(
+    ds: rasterio.DatasetReader,
+    fourth_band: str = "auto",
+) -> tuple[bool, bool, str | None]:
+    """Return `(real_alpha, suspicious_alpha_data, note)` for the last band."""
+    mode = str(fourth_band or "auto").strip().lower()
+    if mode not in FOURTH_BAND_MODES:
+        mode = "auto"
+
     nb = ds.count
-    if nb < 2 or not ds.colorinterp or ds.colorinterp[-1] != ColorInterp.alpha:
-        return False
-    if _gdal_dtype(ds.dtypes[-1]) != "Byte":
-        return False
-    w, h = ds.width, ds.height
-    xs, ys = min(w, window_px), min(h, window_px)
-    win = Window((w - xs) // 2, (h - ys) // 2, xs, ys)
+    if nb < 2:
+        return False, False, None
+
+    is_tagged_alpha = bool(ds.colorinterp) and ds.colorinterp[-1] == ColorInterp.alpha
+    dtype_last = _gdal_dtype(ds.dtypes[-1])
+    is_byte = dtype_last == "Byte"
+
+    if mode == "data":
+        note = f"Band {nb} treated as data band (fourth_band='data')." if nb == 4 else None
+        return False, is_tagged_alpha, note
+
+    if mode == "alpha":
+        if is_byte:
+            return True, False, None
+        return False, is_tagged_alpha, f"Band {nb} is {dtype_last}; cannot treat as 8-bit transparency."
+
+    # mode == "auto"
+    if not is_tagged_alpha:
+        return False, False, None
+    if not is_byte:
+        return False, True, f"Band {nb} is tagged alpha but is {dtype_last}; treated as data band."
+
+    if ds.descriptions and len(ds.descriptions) >= nb:
+        desc = str(ds.descriptions[nb - 1] or "").strip()
+        if any(tok in desc.lower() for tok in _NIR_DESC_TOKENS):
+            return False, True, f"Band {nb} description ('{desc}') indicates data; treated as data band."
+
+    if ds.width * ds.height > _ALPHA_SCAN_MAX_PIXELS:
+        return (
+            False,
+            True,
+            f"Band {nb} is tagged alpha on a large raster ({ds.width}x{ds.height}); keeping lossless in AUTO mode "
+            "to protect potential NIR/non-binary data (set fourth_band='alpha' if it is transparency).",
+        )
+
     try:
-        arr = ds.read(nb, window=win)
+        for _, win in ds.block_windows(nb):
+            arr = ds.read(nb, window=win)
+            if arr.size and bool(np.any((arr != 0) & (arr != 255))):
+                return (
+                    False,
+                    True,
+                    f"Band {nb} is tagged alpha but contains intermediate values (e.g. NIR or soft alpha); "
+                    "treated as data band in AUTO mode (set fourth_band='alpha' to force transparency).",
+                )
     except Exception:
-        return False
-    if arr.size == 0:
-        return False
-    partial = int(np.count_nonzero((arr != 0) & (arr != 255)))
-    return partial > 0.5 * arr.size
+        return (
+            False,
+            True,
+            f"Band {nb} could not be verified as binary transparency; treated as data band.",
+        )
+
+    return True, False, None
 
 
-def _real_alpha_last(ds: rasterio.DatasetReader) -> tuple[bool, bool]:
+def _real_alpha_last(ds: rasterio.DatasetReader, fourth_band: str = "auto") -> tuple[bool, bool]:
     """Return `(real_alpha, suspicious_alpha_data)` for the last band."""
-    if ds.count < 2 or not ds.colorinterp or ds.colorinterp[-1] != ColorInterp.alpha:
-        return False, False
-    if _alpha_looks_like_data(ds):
-        return False, True
-    return True, False
+    real_alpha, suspicious, _ = _inspect_fourth_band(ds, fourth_band=fourth_band)
+    return real_alpha, suspicious
+
+
+def _has_per_dataset_mask(ds: rasterio.DatasetReader) -> bool:
+    if ds.count < 1 or not ds.mask_flag_enums:
+        return False
+    mflags = set(ds.mask_flag_enums[0])
+    return (
+        MaskFlags.per_dataset in mflags
+        and MaskFlags.alpha not in mflags
+        and MaskFlags.all_valid not in mflags
+    )
 
 
 def _resolve_ovr_resampling(mode: str, has_ct: bool, nbits: int | None, dtype_name: str) -> str:
@@ -226,6 +282,7 @@ def _same_number(a: Any, b: Any) -> bool:
 
 def _snapshot(ds: rasterio.DatasetReader) -> dict[str, Any]:
     real_alpha, _ = _real_alpha_last(ds)
+    has_geo = ds.transform is not None and not ds.transform.is_identity
     return {
         "width": ds.width,
         "height": ds.height,
@@ -233,9 +290,11 @@ def _snapshot(ds: rasterio.DatasetReader) -> dict[str, Any]:
         "dtype": _gdal_dtype(ds.dtypes[0]) if ds.count else None,
         "crs": ds.crs,
         "transform": tuple(ds.transform)[:6] if ds.transform is not None else None,
+        "bounds": (ds.bounds.left, ds.bounds.bottom, ds.bounds.right, ds.bounds.top) if has_geo else None,
         "nodata": list(ds.nodatavals),
         "alpha_last": bool(ds.colorinterp) and ds.colorinterp[-1] == ColorInterp.alpha,
         "real_alpha": real_alpha,
+        "has_dataset_mask": _has_per_dataset_mask(ds),
     }
 
 
@@ -246,6 +305,7 @@ def _verify_output(
     alpha_to_mask: bool = False,
     added_mask: bool = False,
     resampled: bool = False,
+    allow_alpha_last: bool = False,
 ) -> tuple[list[str], list[str]]:
     """Post-write safety verification mirroring rasteropt.verify.compare."""
     errors: list[str] = []
@@ -254,7 +314,7 @@ def _verify_output(
         with rasterio.open(out_path) as ds:
             got = _snapshot(ds)
             want_bands = expected["bands"] - (1 if alpha_to_mask else 0)
-            if got["alpha_last"] and not expected["alpha_last"] and not alpha_to_mask and not added_mask:
+            if got["alpha_last"] and not expected["alpha_last"] and not alpha_to_mask and not added_mask and not allow_alpha_last:
                 errors.append(f"band {got['bands']} unexpectedly became an alpha (transparency) band")
             if not resampled and (got["width"], got["height"]) != (expected["width"], expected["height"]):
                 errors.append(
@@ -274,6 +334,12 @@ def _verify_output(
                 elif expected["transform"] and got["transform"]:
                     if not all(_same_number(x, y) for x, y in zip(expected["transform"], got["transform"])):
                         errors.append("geotransform changed")
+            elif expected.get("bounds") and got.get("bounds"):
+                exp_l, exp_b, exp_r, exp_t = expected["bounds"]
+                got_l, got_b, got_r, got_t = got["bounds"]
+                tol = 1e-6 * max(1.0, abs(exp_r - exp_l), abs(exp_t - exp_b))
+                if got_l > exp_l + tol or got_b > exp_b + tol or got_r < exp_r - tol or got_t < exp_t - tol:
+                    errors.append("resampled output extent does not cover source bounds")
             for idx in range(min(want_bands, got["bands"])):
                 want_nd = expected["nodata"][idx] if idx < len(expected["nodata"]) else None
                 got_nd = got["nodata"][idx] if idx < len(got["nodata"]) else None
@@ -283,10 +349,13 @@ def _verify_output(
                 if want_nd is not None and not _same_number(want_nd, got_nd):
                     errors.append(f"NoData value of band {idx + 1} changed: {want_nd} -> {got_nd}")
                     break
-            if alpha_to_mask and got["bands"]:
-                mflags = ds.mask_flag_enums[0]
+            if (alpha_to_mask or expected.get("has_dataset_mask")) and not added_mask and got["bands"]:
+                mflags = set(ds.mask_flag_enums[0])
                 if MaskFlags.per_dataset not in mflags and MaskFlags.alpha not in mflags:
-                    errors.append("transparency mask is missing (alpha band was not preserved)")
+                    if alpha_to_mask:
+                        errors.append("transparency mask is missing (alpha band was not preserved)")
+                    else:
+                        errors.append("dataset validity mask was lost")
     except Exception as exc:
         errors.append(f"written file could not be verified: {exc}")
     return errors, warnings
@@ -423,54 +492,110 @@ def _tiff_ifds(path: str, max_ifds: int = 128) -> list[dict[str, Any]] | None:
     return out or None
 
 
+def _path_key(p: str) -> str:
+    return os.path.normcase(os.path.abspath(p))
+
+
+def _real_path_key(p: str) -> str:
+    return os.path.normcase(os.path.realpath(os.path.abspath(p)))
+
+
+def _same_existing_file(p1: str, p2: str) -> bool:
+    try:
+        return os.path.exists(p1) and os.path.exists(p2) and os.path.samefile(p1, p2)
+    except OSError:
+        return False
+
+
+def _paths_refer_to_same_file(p1: str, p2: str) -> bool:
+    return (
+        _path_key(p1) == _path_key(p2)
+        or _real_path_key(p1) == _real_path_key(p2)
+        or _same_existing_file(p1, p2)
+    )
+
+
 def plan_output_paths(
     input_paths: list[str],
     output_folder: str | None,
     *,
     suffix: str,
-    if_exists: str = "overwrite",
+    if_exists: str = "rename",
     same_folder: bool = False,
+    protected_paths: list[str] | set[str] | tuple[str, ...] | None = None,
 ) -> tuple[list[str], set[int], dict[int, str]]:
     """Compute non-colliding output paths, skipped indices, and same-file errors."""
-    if_exists = if_exists if if_exists in IF_EXISTS_MODES else "overwrite"
+    if_exists = if_exists if if_exists in IF_EXISTS_MODES else "rename"
     sfx = "" if suffix is None else str(suffix)
     out_dir_global = os.path.normpath(output_folder) if (output_folder and not same_folder) else ""
 
-    def _key(p: str) -> str:
-        return os.path.normcase(os.path.abspath(p))
+    src_norms = [os.path.normpath(p) for p in input_paths]
+    src_keys = [_path_key(p) for p in src_norms]
+    src_reals = [_real_path_key(p) for p in src_norms]
 
-    inputs = {_key(os.path.normpath(p)) for p in input_paths}
+    prot_norms = [os.path.normpath(p) for p in (protected_paths or ())]
+    prot_keys = {_path_key(p) for p in prot_norms}
+    prot_reals = {_real_path_key(p) for p in prot_norms}
+
     out_paths: list[str] = []
     skipped: set[int] = set()
     same_errors: dict[int, str] = {}
-    taken: set[str] = set()
+    taken_keys: set[str] = set()
+    taken_reals: set[str] = set()
 
-    for idx, src in enumerate(input_paths):
-        src_norm = os.path.normpath(src)
-        src_key = _key(src_norm)
+    for idx, src_norm in enumerate(src_norms):
+        src_key = src_keys[idx]
+        src_real = src_reals[idx]
+
+        def _matches_self(cand: str) -> bool:
+            return (
+                _path_key(cand) == src_key
+                or _real_path_key(cand) == src_real
+                or _same_existing_file(src_norm, cand)
+            )
+
+        def _matches_other_input(cand: str) -> bool:
+            ck = _path_key(cand)
+            cr = _real_path_key(cand)
+            for j, other_norm in enumerate(src_norms):
+                if j == idx:
+                    continue
+                if ck == src_keys[j] or cr == src_reals[j] or _same_existing_file(other_norm, cand):
+                    return True
+            return False
+
+        def _matches_protected(cand: str) -> bool:
+            if not prot_norms:
+                return False
+            if _path_key(cand) in prot_keys or _real_path_key(cand) in prot_reals:
+                return True
+            return any(_same_existing_file(pp, cand) for pp in prot_norms)
+
         stem = os.path.splitext(os.path.basename(src_norm))[0]
         target_dir = os.path.dirname(src_norm) if (same_folder or not out_dir_global) else out_dir_global
         base = os.path.join(target_dir, stem + sfx)
         out = base + ".tif"
         n = 1
         while (
-            _key(out) in taken
-            or (_key(out) in inputs and _key(out) != src_key)
-            or (if_exists == "rename" and os.path.exists(out))
+            _path_key(out) in taken_keys
+            or _real_path_key(out) in taken_reals
+            or _matches_other_input(out)
+            or (if_exists != "skip" and _matches_protected(out))
+            or (if_exists == "rename" and (_matches_self(out) or os.path.exists(out)))
         ):
             n += 1
             out = f"{base}_{n}.tif"
-        out_abs = _key(out)
-        taken.add(out_abs)
+        taken_keys.add(_path_key(out))
+        taken_reals.add(_real_path_key(out))
         out_paths.append(os.path.normpath(out))
 
-        if out_abs == src_key:
+        if _matches_self(out):
             same_errors[idx] = (
                 "Output would overwrite the source file — set a non-empty suffix or choose a different output folder."
             )
             continue
 
-        if if_exists == "skip" and os.path.exists(out) and file_size_bytes(out) > 0:
+        if if_exists == "skip" and os.path.exists(out) and (file_size_bytes(out) > 0 or _matches_protected(out)):
             skipped.add(idx)
 
     return out_paths, skipped, same_errors
@@ -483,8 +608,9 @@ def _stage_preprocessed_source(
     pixel_size: float | None = None,
     warp_resampling: str = "AVERAGE",
     mask_black: bool = False,
+    force_alpha_last: bool = False,
 ) -> tuple[str, bool, bool, list[str]]:
-    """Optionally warp to new pixel_size and/or convert RGB (0,0,0) borders to transparency."""
+    """Optionally warp to new pixel_size, convert RGB (0,0,0) to alpha, or tag band 4 as alpha."""
     notes: list[str] = []
     resampled = False
     added_mask = False
@@ -501,7 +627,7 @@ def _stage_preprocessed_source(
         if mask_black and not do_mask:
             notes.append("Make black borders transparent applies only to 8-bit 3-band RGB rasters; skipped.")
 
-        if not do_warp and not do_mask:
+        if not do_warp and not do_mask and not force_alpha_last:
             return cur_path, False, False, notes
 
         if do_warp:
@@ -509,17 +635,58 @@ def _stage_preprocessed_source(
                 raise OptimizerError("Cannot resample pixel size: raster has no geotransform.")
             bounds = src.bounds
             ps = float(pixel_size)
-            new_w = max(1, int(round((bounds.right - bounds.left) / ps)))
-            new_h = max(1, int(round((bounds.top - bounds.bottom) / ps)))
+            span_x = abs(bounds.right - bounds.left)
+            span_y = abs(bounds.top - bounds.bottom)
+            new_w = max(1, int(math.ceil(span_x / ps - 1e-9)))
+            new_h = max(1, int(math.ceil(span_y / ps - 1e-9)))
             new_t = Affine(ps, 0.0, bounds.left, 0.0, -ps, bounds.top)
             rs_enum = _RESAMPLING_MAP.get(str(warp_resampling or "AVERAGE").upper(), Resampling.average)
+            src_has_mask = _has_per_dataset_mask(src)
+            has_ct_src = _has_colormap(src)
             warped_path = os.path.join(stage_dir, "warped.tif")
-            with WarpedVRT(src, transform=new_t, width=new_w, height=new_h, resampling=rs_enum) as vrt:
-                profile = vrt.profile.copy()
-                profile.update(driver="GTiff", tiled=True, blockxsize=256, blockysize=256, compress="DEFLATE")
-                with rasterio.open(warped_path, "w", **profile) as dst:
-                    for _, w in dst.block_windows(1):
-                        dst.write(vrt.read(window=w), window=w)
+            with rasterio.Env(GDAL_PAM_ENABLED="NO", GDAL_TIFF_INTERNAL_MASK="YES"):
+                with WarpedVRT(
+                    src,
+                    transform=new_t,
+                    width=new_w,
+                    height=new_h,
+                    resampling=rs_enum,
+                    add_alpha=src_has_mask,
+                ) as vrt:
+                    profile = vrt.profile.copy()
+                    profile.update(
+                        driver="GTiff",
+                        count=src.count,
+                        tiled=True,
+                        blockxsize=256,
+                        blockysize=256,
+                        compress="DEFLATE",
+                    )
+                    if (
+                        src.count == 4
+                        and not force_alpha_last
+                        and not (src.colorinterp and src.colorinterp[-1] == ColorInterp.alpha)
+                    ):
+                        profile["ALPHA"] = "NO"
+                    with rasterio.open(warped_path, "w", **profile) as dst:
+                        if has_ct_src:
+                            dst.write_colormap(1, src.colormap(1))
+                        elif force_alpha_last and src.count == 4:
+                            dst.colorinterp = (
+                                ColorInterp.red,
+                                ColorInterp.green,
+                                ColorInterp.blue,
+                                ColorInterp.alpha,
+                            )
+                        elif src.colorinterp and len(src.colorinterp) == src.count:
+                            dst.colorinterp = src.colorinterp
+                        dst.update_tags(**src.tags())
+                        band_indexes = list(range(1, src.count + 1))
+                        for _, w in dst.block_windows(1):
+                            dst.write(vrt.read(band_indexes, window=w), window=w)
+                            if src_has_mask and vrt.count == src.count + 1:
+                                mask_arr = vrt.read(vrt.count, window=w)
+                                dst.write_mask(np.where(mask_arr > 0, 255, 0).astype(np.uint8), window=w)
             cur_path = warped_path
             resampled = True
             notes.append(f"Resampled to {ps:g} CRS units ({new_w}x{new_h})")
@@ -527,6 +694,7 @@ def _stage_preprocessed_source(
         if do_mask:
             masked_path = os.path.join(stage_dir, "masked_rgba.tif")
             with rasterio.open(cur_path) as msrc:
+                msrc_has_mask = _has_per_dataset_mask(msrc)
                 profile = msrc.profile.copy()
                 profile.update(
                     driver="GTiff",
@@ -537,16 +705,49 @@ def _stage_preprocessed_source(
                     compress="DEFLATE",
                     nodata=None,
                 )
-                with rasterio.open(masked_path, "w", **profile) as dst:
-                    dst.colorinterp = (ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha)
-                    for _, w in dst.block_windows(1):
-                        rgb = msrc.read(window=w)
-                        alpha = np.where((rgb[0] == 0) & (rgb[1] == 0) & (rgb[2] == 0), 0, 255).astype(np.uint8)
-                        dst.write(rgb, indexes=[1, 2, 3], window=w)
-                        dst.write(alpha, indexes=4, window=w)
+                with rasterio.Env(GDAL_PAM_ENABLED="NO", GDAL_TIFF_INTERNAL_MASK="YES"):
+                    with rasterio.open(masked_path, "w", **profile) as dst:
+                        dst.colorinterp = (ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha)
+                        for _, w in dst.block_windows(1):
+                            rgb = msrc.read(window=w)
+                            is_black = (rgb[0] == 0) & (rgb[1] == 0) & (rgb[2] == 0)
+                            if msrc_has_mask:
+                                orig_mask = msrc.dataset_mask(window=w)
+                                alpha = np.where(is_black | (orig_mask == 0), 0, 255).astype(np.uint8)
+                            else:
+                                alpha = np.where(is_black, 0, 255).astype(np.uint8)
+                            dst.write(rgb, indexes=[1, 2, 3], window=w)
+                            dst.write(alpha, indexes=4, window=w)
             cur_path = masked_path
             added_mask = True
             notes.append("Converted pure-black (0,0,0) RGB pixels to transparency")
+        elif force_alpha_last and not do_warp:
+            alpha_path = os.path.join(stage_dir, "alpha_tagged.tif")
+            with rasterio.open(cur_path) as asrc:
+                if asrc.count == 4:
+                    asrc_has_mask = _has_per_dataset_mask(asrc)
+                    profile = asrc.profile.copy()
+                    profile.update(
+                        driver="GTiff",
+                        tiled=True,
+                        blockxsize=256,
+                        blockysize=256,
+                        compress="DEFLATE",
+                    )
+                    with rasterio.Env(GDAL_PAM_ENABLED="NO", GDAL_TIFF_INTERNAL_MASK="YES"):
+                        with rasterio.open(alpha_path, "w", **profile) as dst:
+                            dst.colorinterp = (
+                                ColorInterp.red,
+                                ColorInterp.green,
+                                ColorInterp.blue,
+                                ColorInterp.alpha,
+                            )
+                            dst.update_tags(**asrc.tags())
+                            for _, w in dst.block_windows(1):
+                                dst.write(asrc.read(window=w), window=w)
+                                if asrc_has_mask:
+                                    dst.write_mask(asrc.dataset_mask(window=w), window=w)
+                    cur_path = alpha_path
 
     return cur_path, resampled, added_mask, notes
 
@@ -566,9 +767,12 @@ def optimize_one_cog(
     mask_black: bool = False,
     pixel_size: float | None = None,
     sparse_tiles: bool = False,
+    fourth_band: str = "auto",
     progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Convert one raster to a verified Cloud Optimized GeoTIFF (COG)."""
+    if _paths_refer_to_same_file(src_path, out_path):
+        raise OptimizerError("Output would overwrite the source file — choose a different output path.")
     t0 = time.perf_counter()
     src_bytes = file_size_bytes(src_path)
     if progress:
@@ -581,13 +785,11 @@ def optimize_one_cog(
         dtype_name = expected["dtype"] or "Byte"
         has_ct = _has_colormap(ds)
         nbits = _band_nbits(ds)
-        real_alpha, suspicious_alpha = _real_alpha_last(ds)
+        real_alpha, _, alpha_note = _inspect_fourth_band(ds, fourth_band=fourth_band)
 
     notes: list[str] = []
-    if suspicious_alpha:
-        notes.append(
-            f"Band {expected['bands']} is tagged alpha but values look like data (e.g. NIR); treated as data band."
-        )
+    if alpha_note:
+        notes.append(alpha_note)
 
     eff_bands = expected["bands"] + (1 if (mask_black and expected["bands"] == 3 and dtype_name == "Byte" and not has_ct) else 0)
     eff_alpha = real_alpha or (eff_bands == 4 and mask_black and expected["bands"] == 3)
@@ -664,6 +866,14 @@ def optimize_one_cog(
     tmp_path = os.path.join(out_dir, f".{os.path.basename(out_path)}.ro_tmp_{os.getpid()}.tif")
     _remove_tmp_sidecars(tmp_path)
 
+    force_alpha_last = (
+        str(fourth_band or "auto").strip().lower() == "alpha"
+        and eff_bands == 4
+        and eff_alpha
+        and not expected["alpha_last"]
+        and not (mask_black and expected["bands"] == 3 and dtype_name == "Byte" and not has_ct)
+    )
+
     stage_dir = tempfile.mkdtemp(prefix="ro_stage_")
     try:
         work_src, resampled, added_mask, stage_notes = _stage_preprocessed_source(
@@ -672,13 +882,14 @@ def optimize_one_cog(
             pixel_size=pixel_size,
             warp_resampling=ovr_res,
             mask_black=mask_black,
+            force_alpha_last=force_alpha_last,
         )
         notes.extend(stage_notes)
 
         if progress:
             progress(f"Writing COG ({comp}, {bs}px) for {os.path.basename(src_path)}...")
 
-        with rasterio.Env(GDAL_PAM_ENABLED="NO"):
+        with rasterio.Env(GDAL_PAM_ENABLED="NO", GDAL_TIFF_INTERNAL_MASK="YES"):
             rshutil.copy(work_src, tmp_path, **cog_opts)
 
         if progress:
@@ -690,6 +901,7 @@ def optimize_one_cog(
             alpha_to_mask=alpha_to_mask and not added_mask,
             added_mask=added_mask,
             resampled=resampled,
+            allow_alpha_last=force_alpha_last,
         )
         notes.extend(v_warnings)
         if v_errors:
@@ -737,9 +949,12 @@ def compress_one_geotiff(
     ovr_resampling: str = "AUTO",
     keep_smaller: bool = False,
     sparse_tiles: bool = False,
+    fourth_band: str = "auto",
     progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Compress one raster to a verified GeoTIFF with optional tiling, overviews, and size guard."""
+    if _paths_refer_to_same_file(src_path, out_path):
+        raise OptimizerError("Output would overwrite the source file — choose a different output path.")
     t0 = time.perf_counter()
     src_bytes = file_size_bytes(src_path)
     if progress:
@@ -752,13 +967,11 @@ def compress_one_geotiff(
         dtype_name = expected["dtype"] or "Byte"
         has_ct = _has_colormap(ds)
         nbits = _band_nbits(ds)
-        real_alpha, suspicious_alpha = _real_alpha_last(ds)
+        real_alpha, _, alpha_note = _inspect_fourth_band(ds, fourth_band=fourth_band)
 
     notes: list[str] = []
-    if suspicious_alpha:
-        notes.append(
-            f"Band {expected['bands']} is tagged alpha but values look like data (e.g. NIR); treated as data band."
-        )
+    if alpha_note:
+        notes.append(alpha_note)
 
     want_codec = str(codec or "DEFLATE").upper()
     if want_codec == "AUTO":
@@ -838,7 +1051,7 @@ def compress_one_geotiff(
         if progress:
             progress(f"Compressing {os.path.basename(src_path)} ({comp})...")
 
-        with rasterio.Env(GDAL_PAM_ENABLED="NO", GDAL_TIFF_INTERNAL_MASK="YES" if alpha_to_mask else "NO"):
+        with rasterio.Env(GDAL_PAM_ENABLED="NO", GDAL_TIFF_INTERNAL_MASK="YES"):
             if alpha_to_mask:
                 with rasterio.open(src_path) as src:
                     profile = {
@@ -900,7 +1113,12 @@ def compress_one_geotiff(
         if progress:
             progress(f"Verifying {os.path.basename(out_path)}...")
 
-        v_errors, v_warnings = _verify_output(expected, tmp_path, alpha_to_mask=alpha_to_mask)
+        v_errors, v_warnings = _verify_output(
+            expected,
+            tmp_path,
+            alpha_to_mask=alpha_to_mask,
+            allow_alpha_last=(str(fourth_band or "auto").strip().lower() == "alpha"),
+        )
         notes.extend(v_warnings)
         if v_errors:
             raise OptimizerError("Post-write verification failed: " + "; ".join(v_errors))
@@ -1296,6 +1514,7 @@ __all__ = [
     "COMPRESS_NAMES",
     "DEFAULT_FILTER",
     "EFFORT_LEVELS",
+    "FOURTH_BAND_MODES",
     "IF_EXISTS",
     "OptimizerError",
     "PREDICTORS",

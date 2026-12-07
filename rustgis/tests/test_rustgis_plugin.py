@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import zipfile
@@ -383,3 +384,323 @@ def test_unpacked_rgplugin_runs_standalone_over_json_lines(tmp_path):
     assert cmd_final["ok"]["ok"] is True
     assert "| Codec |" in cmd_final["ok"]["report"]
     assert any(e["call"]["op"] == "raster.info" for e in cmd_events)
+
+
+# --------------------------------------------------------------------------- CodeRabbit PR #125 regressions
+
+def test_manifest_min_rustgis_version_for_path_mode():
+    manifest = json.loads((PLUGIN_DIR / "plugin.json").read_text(encoding="utf-8"))
+    assert manifest["minRustgisVersion"] == "0.7.0"
+    entries = set(packager.collect_package_files(PLUGIN_DIR, ROOT / "rasteropt"))
+    assert packager.validate_manifest(manifest, entries) == []
+
+    bad = dict(manifest)
+    bad["minRustgisVersion"] = "0.6.0"
+    problems = packager.validate_manifest(bad, entries)
+    assert any("0.7.0" in p for p in problems)
+
+
+def test_compress_non_alpha_preserves_internal_and_sidecar_dataset_masks(tmp_path):
+    arr = np.full((3, 64, 64), 120, dtype=np.uint8)
+    mask = np.full((64, 64), 255, dtype=np.uint8)
+    mask[:20, :30] = 0
+
+    internal_src = tmp_path / "masked_internal.tif"
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK="YES"):
+        with rasterio.open(
+            internal_src, "w", driver="GTiff", width=64, height=64, count=3, dtype="uint8",
+            crs=CRS.from_epsg(32610), transform=Affine(1.0, 0.0, 500000.0, 0.0, -1.0, 4200000.0),
+        ) as dst:
+            dst.write(arr)
+            dst.write_mask(mask)
+
+    sidecar_src = tmp_path / "masked_sidecar.tif"
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK="NO"):
+        with rasterio.open(
+            sidecar_src, "w", driver="GTiff", width=64, height=64, count=3, dtype="uint8",
+            crs=CRS.from_epsg(32610), transform=Affine(1.0, 0.0, 500000.0, 0.0, -1.0, 4200000.0),
+        ) as dst:
+            dst.write(arr)
+            dst.write_mask(mask)
+    assert (tmp_path / "masked_sidecar.tif.msk").is_file()
+
+    out_dir = tmp_path / "out"
+    for label, src_p, codec in (
+        ("internal_zstd", internal_src, "ZSTD"),
+        ("internal_deflate", internal_src, "DEFLATE"),
+        ("sidecar_zstd", sidecar_src, "ZSTD"),
+        ("sidecar_deflate", sidecar_src, "DEFLATE"),
+    ):
+        out_p = out_dir / f"{label}.tif"
+        res = rio_engine.compress_one_geotiff(str(src_p), str(out_p), codec=codec, blocksize=256)
+        assert res["status"] == "OK"
+        with rasterio.open(out_p) as ds:
+            assert MaskFlags.per_dataset in ds.mask_flag_enums[0]
+            np.testing.assert_array_equal(ds.dataset_mask(), mask)
+    assert list(out_dir.glob("*.msk*")) == []
+
+
+def test_optimize_cog_pixel_size_preserves_full_extent(tmp_path):
+    src = tmp_path / "extent_src.tif"
+    with rasterio.open(
+        src, "w", driver="GTiff", width=100, height=100, count=3, dtype="uint8",
+        crs=CRS.from_epsg(32610), transform=Affine(10.0, 0.0, 500000.0, 0.0, -10.0, 4200000.0),
+    ) as dst:
+        dst.write(np.full((3, 100, 100), 140, dtype=np.uint8))
+
+    out_p = tmp_path / "extent_COG.tif"
+    res = rio_engine.optimize_one_cog(str(src), str(out_p), codec="DEFLATE", pixel_size=300.0, blocksize=256)
+    assert res["status"] == "OK"
+    with rasterio.open(src) as sds, rasterio.open(out_p) as ods:
+        assert (ods.width, ods.height) == (4, 4)
+        assert ods.bounds.left <= sds.bounds.left + 1e-6
+        assert ods.bounds.bottom <= sds.bounds.bottom + 1e-6
+        assert ods.bounds.right >= sds.bounds.right - 1e-6
+        assert ods.bounds.top >= sds.bounds.top - 1e-6
+
+
+def test_optimize_cog_pixel_size_preserves_dataset_mask(tmp_path):
+    src = tmp_path / "masked_resample.tif"
+    arr = np.full((3, 100, 100), 120, dtype=np.uint8)
+    arr[:, :50, :] = 0
+    mask = np.full((100, 100), 255, dtype=np.uint8)
+    mask[:50, :] = 0
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK="YES"):
+        with rasterio.open(
+            src, "w", driver="GTiff", width=100, height=100, count=3, dtype="uint8",
+            crs=CRS.from_epsg(32610), transform=Affine(10.0, 0.0, 500000.0, 0.0, -10.0, 4200000.0),
+        ) as dst:
+            dst.write(arr)
+            dst.write_mask(mask)
+
+    out_p = tmp_path / "masked_resample_COG.tif"
+    res = rio_engine.optimize_one_cog(str(src), str(out_p), codec="DEFLATE", pixel_size=250.0, blocksize=256)
+    assert res["status"] == "OK"
+    with rasterio.open(out_p) as ods:
+        assert (ods.width, ods.height) == (4, 4)
+        assert MaskFlags.per_dataset in ods.mask_flag_enums[0]
+        got_mask = ods.dataset_mask()
+        assert np.all(got_mask[:2, :] == 0)
+        assert np.all(got_mask[2:, :] == 255)
+        assert np.all(ods.read(1)[2:, :] == 120)
+
+
+def test_symlink_and_hardlink_source_protection(tmp_path, monkeypatch):
+    target = _make_rgb(tmp_path / "image_compressed.tif", size=64)
+    target_bytes = target.read_bytes()
+
+    # 1) Hardlink identity protection when permitted by OS/sandbox
+    hardlink = tmp_path / "image_hardlink.tif"
+    try:
+        os.link(target, hardlink)
+        has_hardlink = True
+    except OSError:
+        has_hardlink = False
+
+    if has_hardlink:
+        _, _, direct_err = rio_engine.plan_output_paths(
+            [str(hardlink)], None, suffix="", if_exists="overwrite", same_folder=True
+        )
+        assert 0 in direct_err
+        with pytest.raises(rio_engine.OptimizerError, match="overwrite the source file"):
+            rio_engine.compress_one_geotiff(str(hardlink), str(target), codec="DEFLATE", blocksize=256)
+
+    # Deterministic samefile identity protection check
+    samefile_src = _make_rgb(tmp_path / "samefile_image.tif", size=64)
+    samefile_out = _make_rgb(tmp_path / "samefile_image_compressed.tif", size=64)
+    orig_samefile = os.path.samefile
+
+    def _fake_samefile(p1: str, p2: str) -> bool:
+        pair = {
+            os.path.normcase(os.path.abspath(str(p1))),
+            os.path.normcase(os.path.abspath(str(p2))),
+        }
+        expected_pair = {
+            os.path.normcase(os.path.abspath(str(samefile_src))),
+            os.path.normcase(os.path.abspath(str(samefile_out))),
+        }
+        if pair == expected_pair:
+            return True
+        return orig_samefile(p1, p2)
+
+    monkeypatch.setattr(os.path, "samefile", _fake_samefile)
+    _, _, sf_err = rio_engine.plan_output_paths(
+        [str(samefile_src)], None, suffix="_compressed", if_exists="overwrite", same_folder=True
+    )
+    assert 0 in sf_err
+    with pytest.raises(rio_engine.OptimizerError, match="overwrite the source file"):
+        rio_engine.compress_one_geotiff(str(samefile_src), str(samefile_out), codec="DEFLATE", blocksize=256)
+
+    # 2) Real symlink if OS permits, plus deterministic realpath monkeypatch simulating image.tif -> image_compressed.tif
+    sym = tmp_path / "image.tif"
+    try:
+        os.symlink(target, sym)
+        has_real_symlink = True
+    except OSError:
+        has_real_symlink = False
+
+    if has_real_symlink:
+        _, _, sym_err_ow = rio_engine.plan_output_paths(
+            [str(sym)], None, suffix="_compressed", if_exists="overwrite", same_folder=True
+        )
+        assert 0 in sym_err_ow
+        _, _, sym_err_skip = rio_engine.plan_output_paths(
+            [str(sym)], None, suffix="_compressed", if_exists="skip", same_folder=True
+        )
+        assert 0 in sym_err_skip
+        outs_rn, _, sym_err_rn = rio_engine.plan_output_paths(
+            [str(sym)], None, suffix="_compressed", if_exists="rename", same_folder=True
+        )
+        assert not sym_err_rn
+        assert Path(outs_rn[0]).name == "image_compressed_2.tif"
+        with pytest.raises(rio_engine.OptimizerError, match="overwrite the source file"):
+            rio_engine.compress_one_geotiff(str(sym), str(target), codec="DEFLATE", blocksize=256)
+
+    # Simulated symlink via os.path.realpath (always runs regardless of Windows privileges)
+    mock_link = tmp_path / "sim_image.tif"
+    mock_out_target = _make_rgb(tmp_path / "sim_image_compressed.tif", size=64)
+    orig_realpath = os.path.realpath
+
+    def _fake_realpath(p: str) -> str:
+        if os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(str(mock_link))):
+            return str(mock_out_target)
+        return orig_realpath(p)
+
+    monkeypatch.setattr(os.path, "realpath", _fake_realpath)
+    _, _, sim_err = rio_engine.plan_output_paths(
+        [str(mock_link)], None, suffix="_compressed", if_exists="overwrite", same_folder=True
+    )
+    assert 0 in sim_err
+    outs_sim_rn, _, sim_err_rn = rio_engine.plan_output_paths(
+        [str(mock_link)], None, suffix="_compressed", if_exists="rename", same_folder=True
+    )
+    assert not sim_err_rn
+    assert Path(outs_sim_rn[0]).name == "sim_image_compressed_2.tif"
+    with pytest.raises(rio_engine.OptimizerError, match="overwrite the source file"):
+        rio_engine.compress_one_geotiff(str(mock_link), str(mock_out_target), codec="DEFLATE", blocksize=256)
+    assert target.read_bytes() == target_bytes
+
+
+def test_ambiguous_fourth_band_auto_and_explicit_modes(tmp_path, monkeypatch):
+    # 1) 1024x1024 raster tagged alpha whose 512x512 center is strictly {0, 255},
+    #    while outer border pixels have intermediate NIR values (60..190).
+    rng = np.random.default_rng(11)
+    arr = rng.integers(50, 200, size=(4, 1024, 1024), dtype=np.uint8)
+    arr[3, :, :] = rng.integers(60, 190, size=(1024, 1024), dtype=np.uint8)
+    arr[3, 256:768, 256:768] = 255
+    arr[3, 256:320, 256:320] = 0
+
+    nir_center_bin = tmp_path / "nir_center_binary.tif"
+    with rasterio.open(
+        nir_center_bin, "w", driver="GTiff", width=1024, height=1024, count=4, dtype="uint8",
+        crs=CRS.from_epsg(32610), transform=Affine(1.0, 0.0, 500000.0, 0.0, -1.0, 4200000.0),
+    ) as dst:
+        dst.write(arr)
+        dst.colorinterp = (ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha)
+
+    res_auto = rio_engine.optimize_one_cog(
+        str(nir_center_bin), str(tmp_path / "nir_auto_COG.tif"), codec="AUTO", blocksize=256
+    )
+    assert res_auto["codec"] == "ZSTD"
+    with rasterio.open(res_auto["output"]) as ds:
+        assert ds.count == 4
+        np.testing.assert_array_equal(ds.read(4), arr[3])
+
+    # 2) Explicit fourth_band="data" keeps a binary-tagged RGBA lossless with 4 bands
+    rgba = _make_rgba(tmp_path / "rgba_bin.tif", size=64, fake_nir=False)
+    res_data = rio_engine.optimize_one_cog(
+        str(rgba), str(tmp_path / "rgba_data_COG.tif"), codec="AUTO", fourth_band="data", blocksize=256
+    )
+    assert res_data["codec"] == "ZSTD"
+    with rasterio.open(res_data["output"]) as ds:
+        assert ds.count == 4
+
+    # 3) Explicit fourth_band="alpha" converts an untagged 4-band Byte raster to JPEG + internal mask
+    untagged = tmp_path / "untagged_rgba.tif"
+    u_arr = rng.integers(40, 200, size=(4, 64, 64), dtype=np.uint8)
+    u_arr[3, :, :] = 255
+    u_arr[3, :16, :16] = 0
+    with rasterio.Env(GDAL_PAM_ENABLED="NO"):
+        with rasterio.open(
+            untagged, "w", driver="GTiff", width=64, height=64, count=4, dtype="uint8",
+            crs=CRS.from_epsg(32610), transform=Affine(1.0, 0.0, 500000.0, 0.0, -1.0, 4200000.0),
+            ALPHA="NO",
+        ) as dst:
+            dst.write(u_arr)
+
+    res_alpha = rio_engine.optimize_one_cog(
+        str(untagged), str(tmp_path / "untagged_alpha_COG.tif"), codec="AUTO", fourth_band="alpha", blocksize=256
+    )
+    assert res_alpha["codec"] == "JPEG"
+    with rasterio.open(res_alpha["output"]) as ds:
+        assert ds.count == 3
+        assert MaskFlags.per_dataset in ds.mask_flag_enums[0]
+
+    # 4) Large-raster scan threshold fail-safe: AUTO keeps lossless, explicit fourth_band="alpha" forces JPEG
+    monkeypatch.setattr(rio_engine, "_ALPHA_SCAN_MAX_PIXELS", 1000)
+    res_large_auto = rio_engine.optimize_one_cog(
+        str(rgba), str(tmp_path / "rgba_large_auto_COG.tif"), codec="AUTO", blocksize=256
+    )
+    assert res_large_auto["codec"] == "ZSTD"
+    assert any("large raster" in n for n in res_large_auto["notes"])
+
+    res_large_alpha = rio_engine.optimize_one_cog(
+        str(rgba), str(tmp_path / "rgba_large_alpha_COG.tif"), codec="AUTO", fourth_band="alpha", blocksize=256
+    )
+    assert res_large_alpha["codec"] == "JPEG"
+
+
+def test_folder_tools_do_not_overwrite_excluded_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(plugin_main, "_STATE_FILE", tmp_path / "state.json")
+    monkeypatch.setattr(sdk.host, "transport", _MockTransport())
+
+    # Compress Folder: independent image.tif and image_compressed.tif
+    comp_dir = tmp_path / "comp_batch"
+    comp_dir.mkdir()
+    _make_dem(comp_dir / "image.tif", size=64)
+    existing_comp = _make_rgb(comp_dir / "image_compressed.tif", size=64)
+    existing_comp_bytes = existing_comp.read_bytes()
+
+    # Default (if_exists="rename") AND explicit if_exists="overwrite" must protect excluded image_compressed.tif
+    out_comp_default = plugin_main.handle(sdk.Request({
+        "kind": "tool",
+        "id": "compress-folder",
+        "params": {"input_dir": str(comp_dir), "codec": "DEFLATE", "blocksize": "256"},
+    })).to_dict()
+    assert any("1 compressed" in m for m in out_comp_default["messages"])
+    assert existing_comp.read_bytes() == existing_comp_bytes
+    assert (comp_dir / "image_compressed_2.tif").is_file()
+
+    out_comp_ow = plugin_main.handle(sdk.Request({
+        "kind": "tool",
+        "id": "compress-folder",
+        "params": {"input_dir": str(comp_dir), "codec": "DEFLATE", "blocksize": "256", "if_exists": "overwrite"},
+    })).to_dict()
+    assert any("1 compressed" in m for m in out_comp_ow["messages"])
+    assert existing_comp.read_bytes() == existing_comp_bytes
+    assert (comp_dir / "image_compressed_2.tif").is_file()
+
+    # Optimize Folder (COG): independent image.tif and image_COG.tif
+    cog_dir = tmp_path / "cog_batch"
+    cog_dir.mkdir()
+    _make_dem(cog_dir / "image.tif", size=64)
+    existing_cog = _make_rgb(cog_dir / "image_COG.tif", size=64)
+    existing_cog_bytes = existing_cog.read_bytes()
+
+    out_cog_default = plugin_main.handle(sdk.Request({
+        "kind": "tool",
+        "id": "optimize-folder",
+        "params": {"input_dir": str(cog_dir), "codec": "DEFLATE", "blocksize": "256"},
+    })).to_dict()
+    assert any("1 optimized" in m for m in out_cog_default["messages"])
+    assert existing_cog.read_bytes() == existing_cog_bytes
+    assert (cog_dir / "image_COG_2.tif").is_file()
+
+    out_cog_ow = plugin_main.handle(sdk.Request({
+        "kind": "tool",
+        "id": "optimize-folder",
+        "params": {"input_dir": str(cog_dir), "codec": "DEFLATE", "blocksize": "256", "if_exists": "overwrite"},
+    })).to_dict()
+    assert any("1 optimized" in m for m in out_cog_ow["messages"])
+    assert existing_cog.read_bytes() == existing_cog_bytes
+    assert (cog_dir / "image_COG_2.tif").is_file()

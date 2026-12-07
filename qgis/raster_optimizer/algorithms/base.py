@@ -99,7 +99,7 @@ class EngineAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterString(self.SUFFIX, "Suffix added to each output name",
                                                        self.default_suffix))
         self.addParameter(QgsProcessingParameterEnum(self.IF_EXISTS, "When an output file already exists",
-                                                     [t for _, t in IF_EXISTS], defaultValue=0))
+                                                     [t for _, t in IF_EXISTS], defaultValue=2))
         self.addParameter(QgsProcessingParameterFolderDestination(self.OUTPUT, "Output folder"))
         self.addParameter(QgsProcessingParameterBoolean(self.LOAD, "Open the outputs in the project", True))
         self.addOutput(QgsProcessingOutputMultipleLayers(self.OUTPUT_FILES, "Written rasters"))
