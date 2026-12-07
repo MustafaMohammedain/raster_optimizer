@@ -3,6 +3,11 @@
 All notable changes to Raster Optimizer and its QGIS plugin. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Desktop app
+- **LERC codec awareness in the inspection report:** `rasteropt.inspector` now recognizes the LERC codec family. Detected `LERC` / `LERC_DEFLATE` / `LERC_ZSTD` compression is annotated as lossless (`MAX_Z_ERROR=0`) or error-bounded (showing the tolerance), and the GIS health notes recommend `LERC_ZSTD` for uncompressed or generically-compressed non-`Byte`, non-palette rasters (DEMs and scientific grids) — gated on LERC being available in the active GDAL build. Aligns the inspection report with the LERC candidates already offered by `rasteropt.bench`.
+
 ## 1.0.3 — 2026-12-07
 
 ### Desktop app

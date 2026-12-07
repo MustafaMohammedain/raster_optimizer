@@ -311,6 +311,7 @@ def _inspect_raster(path):
     info['predictor'] = st.get('PREDICTOR')
     info['quality'] = st.get('JPEG_QUALITY') or st.get('QUALITY')
     info['photometric'] = st.get('PHOTOMETRIC')
+    info['max_z_error'] = st.get('MAX_Z_ERROR')   # LERC error tolerance, when GDAL exposes it on read
 
     # Clean metadata summary (capped so huge XML tags never bloat JSON)
     md_clean = {}
@@ -436,9 +437,24 @@ def _inspect_raster(path):
     if info.get('area_or_point') == 'Point':
         gis_notes.append(dict(lvl='info', label='Pixel-as-Point alignment',
                               detail='AREA_OR_POINT=Point (values represent cell centers — common in DEMs)'))
+    # LERC fit: available in this GDAL build, and a data type LERC suits
+    # (non-Byte, non-palette: DEMs, scientific grids) - same rule as bench.py.
+    _gtiff_drv = gdal.GetDriverByName('GTiff')
+    _lerc_ok = 'LERC' in ((_gtiff_drv.GetMetadataItem('DMD_CREATIONOPTIONLIST') or '') if _gtiff_drv else '')
+    _lerc_fit = _lerc_ok and info.get('dtype') != 'Byte' and not info.get('has_color_table')
+    _comp_up = str(info.get('compression') or '').upper()
     if not info.get('compression') and (info.get('raw_bytes') or 0) > 10 * 1024 * 1024:
-        gis_notes.append(dict(lvl='warn', label='Uncompressed raster',
-                              detail='No compression applied; lossless ZSTD or DEFLATE can substantially shrink disk footprint'))
+        if _lerc_fit:
+            detail = ('No compression applied; for this data type LERC_ZSTD (lossless at MAX_Z_ERROR=0) '
+                      'usually beats generic codecs on elevation/scientific rasters, or use ZSTD/DEFLATE')
+        else:
+            detail = 'No compression applied; lossless ZSTD or DEFLATE can substantially shrink disk footprint'
+        gis_notes.append(dict(lvl='warn', label='Uncompressed raster', detail=detail))
+    elif _lerc_fit and _comp_up in ('DEFLATE', 'ZSTD', 'LZW'):
+        gis_notes.append(dict(lvl='info', label='LERC may compress this better',
+                              detail='{} is a generic codec; LERC_ZSTD is often smaller for elevation/scientific '
+                                     'data (lossless at MAX_Z_ERROR=0, or set a tolerance such as 0.01 units '
+                                     'for more)'.format(_comp_up)))
     if info.get('dtype') in ('Float32', 'Float64') and info.get('nodata') is None and not info.get('has_alpha'):
         gis_notes.append(dict(lvl='info', label='No NoData value set',
                               detail='Floating-point raster has no explicit NoData value'))
@@ -518,6 +534,18 @@ def _inspect_raster(path):
             extra.append('predictor {}'.format(info['predictor']))
         if info.get('quality'):
             extra.append('quality {}'.format(info['quality']))
+        if str(comp).upper().startswith('LERC'):
+            mze = info.get('max_z_error')
+            try:
+                mze_f = float(mze) if mze not in (None, '') else None
+            except (TypeError, ValueError):
+                mze_f = None
+            if mze_f is not None and mze_f > 0:
+                extra.append('max Z error {:g} - error-bounded (lossy)'.format(mze_f))
+            elif mze_f == 0:
+                extra.append('MAX_Z_ERROR=0 - lossless')
+            else:
+                extra.append('lossless at MAX_Z_ERROR=0, else error-bounded')
         add('compression', 'Compression', 'ok',
             comp + ('  ({})'.format(', '.join(extra)) if extra else ''))
     else:
