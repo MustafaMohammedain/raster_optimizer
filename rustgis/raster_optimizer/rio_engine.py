@@ -466,6 +466,44 @@ def _ghost_header(head: bytes) -> dict[str, str] | None:
     return out
 
 
+_INT_DTYPE_RANGES: dict[str, tuple[int, int]] = {
+    "Byte": (0, 255),
+    "uint8": (0, 255),
+    "Int8": (-128, 127),
+    "int8": (-128, 127),
+    "UInt16": (0, 65535),
+    "uint16": (0, 65535),
+    "Int16": (-32768, 32767),
+    "int16": (-32768, 32767),
+    "UInt32": (0, 4294967295),
+    "uint32": (0, 4294967295),
+    "Int32": (-2147483648, 2147483647),
+    "int32": (-2147483648, 2147483647),
+    "UInt64": (0, 18446744073709551615),
+    "uint64": (0, 18446744073709551615),
+    "Int64": (-9223372036854775808, 9223372036854775807),
+    "int64": (-9223372036854775808, 9223372036854775807),
+}
+
+
+def _read_tiff_uints(fh: Any, e: str, big: bool, typ: int, count: int, val: bytes) -> list[int]:
+    """Decode unsigned integer tag array (inline or external pointer) for TileOffsets."""
+    fmt_map = {3: ("H", 2), 4: ("I", 4), 16: ("Q", 8)}
+    if typ not in fmt_map or count <= 0:
+        return []
+    fc, esz = fmt_map[typ]
+    inline_cap = 8 if big else 4
+    total = esz * count
+    if total <= inline_cap:
+        return list(struct.unpack(e + fc * count, val[:total]))
+    ptr = struct.unpack(e + ("Q" if big else "I"), val[:inline_cap])[0]
+    n_read = min(count, 16384)
+    fh.seek(ptr)
+    raw = fh.read(n_read * esz)
+    actual = len(raw) // esz
+    return list(struct.unpack(e + fc * actual, raw[: actual * esz])) if actual else []
+
+
 def _tiff_ifds(path: str, max_ifds: int = 128) -> list[dict[str, Any]] | None:
     out: list[dict[str, Any]] = []
     try:
@@ -486,6 +524,7 @@ def _tiff_ifds(path: str, max_ifds: int = 128) -> list[dict[str, Any]] | None:
                 return None
             seen: set[int] = set()
             while off and off not in seen and len(out) < max_ifds:
+                cur_off = off
                 seen.add(off)
                 fh.seek(off)
                 if big:
@@ -498,14 +537,23 @@ def _tiff_ifds(path: str, max_ifds: int = 128) -> list[dict[str, Any]] | None:
                     break
                 data = fh.read(n * esz)
                 tags: dict[int, int] = {}
+                tile_ref: tuple[int, int, bytes] | None = None
+                nodata_ref: tuple[int, int, bytes] | None = None
                 for i in range(n):
                     ent = data[i * esz : (i + 1) * esz]
                     if len(ent) < esz:
                         break
                     tag, typ = struct.unpack(e + "HH", ent[:4])
+                    count = struct.unpack(e + ("Q" if big else "I"), ent[4:12] if big else ent[4:8])[0]
+                    val = ent[12:20] if big else ent[8:12]
+                    if tag == 324:
+                        tile_ref = (typ, count, val)
+                        continue
+                    if tag == 42113 and typ == 2:
+                        nodata_ref = (count, 8 if big else 4, val)
+                        continue
                     if tag not in (254, 256, 257, 322):
                         continue
-                    val = ent[12:20] if big else ent[8:12]
                     if typ == 3:
                         tags[tag] = struct.unpack(e + "H", val[:2])[0]
                     elif typ == 4:
@@ -514,7 +562,40 @@ def _tiff_ifds(path: str, max_ifds: int = 128) -> list[dict[str, Any]] | None:
                         tags[tag] = struct.unpack(e + "Q", val[:8])[0]
                 nxt = fh.read(8 if big else 4)
                 off = struct.unpack(e + ("Q" if big else "I"), nxt)[0] if len(nxt) == (8 if big else 4) else 0
-                out.append({"w": tags.get(256), "h": tags.get(257), "tiled": 322 in tags, "subfile": tags.get(254, 0)})
+                first_tile = None
+                if tile_ref is not None:
+                    tile_offs = _read_tiff_uints(fh, e, big, *tile_ref)
+                    nz = [t for t in tile_offs if t > 0]
+                    if nz:
+                        first_tile = min(nz)
+                gdal_nodata = None
+                if nodata_ref is not None and len(out) == 0:
+                    nd_cnt, cap, nd_val = nodata_ref
+                    if 0 < nd_cnt <= cap:
+                        raw_nd = nd_val[:nd_cnt]
+                    elif nd_cnt > cap:
+                        nd_ptr = struct.unpack(e + ("Q" if big else "I"), nd_val[:cap])[0]
+                        fh.seek(nd_ptr)
+                        raw_nd = fh.read(min(nd_cnt, 128))
+                    else:
+                        raw_nd = b""
+                    nd_txt = raw_nd.split(b"\x00", 1)[0].decode("ascii", "ignore").strip()
+                    if nd_txt:
+                        try:
+                            gdal_nodata = float(nd_txt)
+                        except ValueError:
+                            pass
+                rec: dict[str, Any] = {
+                    "w": tags.get(256),
+                    "h": tags.get(257),
+                    "tiled": 322 in tags,
+                    "subfile": tags.get(254, 0),
+                    "ifd_off": cur_off,
+                    "first_tile": first_tile,
+                }
+                if gdal_nodata is not None:
+                    rec["gdal_nodata"] = gdal_nodata
+                out.append(rec)
     except (OSError, struct.error, ValueError):
         return None
     return out or None
@@ -1242,19 +1323,48 @@ def inspect_raster(path: str) -> dict[str, Any]:
             ifds = _tiff_ifds(path)
 
         cog_issues: list[str] = []
+        legacy_cog = False
+        ghost_layout = (ghost.get("LAYOUT", "") if ghost else "").upper()
+        ghost_incompat = (ghost.get("KNOWN_INCOMPATIBLE_EDITION", "") if ghost else "").upper()
+        has_cog_header = layout == "COG" or ghost_layout in ("COG", "IFDS_BEFORE_DATA")
+
         if driver != "GTiff":
             cog_issues.append(f"Driver is {driver}, not GeoTIFF")
         else:
             if not tiled:
                 cog_issues.append("Raster is stripped (not tiled)")
-            if layout != "COG" and not (ghost and ghost.get("LAYOUT", "").upper() == "COG"):
-                cog_issues.append("Missing GDAL COG structural metadata header (LAYOUT=COG)")
+            if ghost_incompat == "YES":
+                cog_issues.append("COG header marked KNOWN_INCOMPATIBLE_EDITION=YES (modified after creation)")
             if max(w, h) > 512 and not ovrs:
                 cog_issues.append("No internal overviews (pyramids) for raster > 512 px")
-            if ifds and any(not ifd.get("tiled") for ifd in ifds):
-                cog_issues.append("One or more TIFF IFDs are not tiled")
+            if ifds:
+                if any(not ifd.get("tiled") for ifd in ifds):
+                    cog_issues.append("One or more TIFF IFDs are not tiled")
+                tile_offs = [ifd["first_tile"] for ifd in ifds if ifd.get("first_tile") is not None]
+                max_ifd_off = max((ifd["ifd_off"] for ifd in ifds if ifd.get("ifd_off") is not None), default=None)
+                if tile_offs and max_ifd_off is not None and max_ifd_off > min(tile_offs):
+                    cog_issues.append("TIFF IFDs are not packed before image data")
+                main_tiles = [
+                    ifd["first_tile"]
+                    for ifd in ifds
+                    if (ifd.get("subfile", 0) & 1) == 0 and ifd.get("first_tile") is not None
+                ]
+                ovr_tiles = [
+                    ifd["first_tile"]
+                    for ifd in ifds
+                    if (ifd.get("subfile", 0) & 1) == 1 and ifd.get("first_tile") is not None
+                ]
+                if main_tiles and ovr_tiles and max(ovr_tiles) >= min(main_tiles):
+                    cog_issues.append("Overview data appears after main image data")
+            elif not has_cog_header:
+                cog_issues.append("Missing GDAL COG structural metadata header (LAYOUT=COG)")
+
+            if not cog_issues and not has_cog_header:
+                legacy_cog = True
 
         is_cog = driver == "GTiff" and not cog_issues
+        tag_nodata = ifds[0].get("gdal_nodata") if ifds else None
+        effective_nodata = nodata if nodata is not None else tag_nodata
 
         bps = DTYPE_BYTES.get(dtype_name, 4)
         raw_bytes = w * h * nb * bps
@@ -1273,6 +1383,14 @@ def inspect_raster(path: str) -> dict[str, Any]:
             health.append("GeoTransform includes rotation/shear.")
         if suspicious_alpha:
             health.append(f"Band {nb} is marked alpha but looks like data (e.g. NIR) — Auto-route keeps it lossless.")
+        bounds = _INT_DTYPE_RANGES.get(dtype_name)
+        if bounds and isinstance(effective_nodata, (int, float)) and not isinstance(effective_nodata, bool) and math.isfinite(effective_nodata):
+            lo, hi = bounds
+            if effective_nodata < lo or effective_nodata > hi:
+                nd_str = str(int(effective_nodata)) if effective_nodata == int(effective_nodata) else f"{effective_nodata:g}"
+                health.append(f"Out-of-range NoData ({nd_str}) for {dtype_name} ({lo}..{hi}); pixels cannot hold this value.")
+        if legacy_cog:
+            health.append("Legacy COG structure verified via IFDs (missing optional GDAL LAYOUT=COG header).")
         if not is_cog:
             health.append(f"Not a valid COG ({'; '.join(cog_issues)}). Recommended codec: {recommended}.")
 
@@ -1288,7 +1406,7 @@ def inspect_raster(path: str) -> dict[str, Any]:
             "nbits": nbits,
             "real_alpha": real_alpha,
             "suspicious_alpha": suspicious_alpha,
-            "nodata": nodata,
+            "nodata": effective_nodata,
             "compression": comp,
             "predictor": predictor,
             "tiled": tiled,
@@ -1298,6 +1416,7 @@ def inspect_raster(path: str) -> dict[str, Any]:
             "ghost_header": ghost,
             "ifd_count": len(ifds) if ifds else None,
             "is_cog": is_cog,
+            "legacy_cog": legacy_cog,
             "cog_issues": cog_issues,
             "crs": epsg,
             "geographic": is_geo,

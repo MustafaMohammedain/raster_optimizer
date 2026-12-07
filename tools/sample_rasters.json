@@ -105,7 +105,7 @@
       "id": "drone_ortho_3mm",
       "tier": "ultra",
       "filename": "drone_ortho_3mm_noncog_rgb.tif",
-      "category": "Sub-centimeter 3.1 mm/px drone orthophoto (non-COG, RGB + mask)",
+      "category": "Sub-centimeter 3.1 mm/px drone orthophoto (legacy COG missing LAYOUT=COG, RGB + mask)",
       "url": "https://oin-hotosm-temp.s3.us-east-1.amazonaws.com/5de5620db3b5ce0006c2d967/1/5de5620db3b5ce0006c2d969.tif",
       "approx_mb": 57.4,
       "size_bytes": 57365777,
@@ -113,7 +113,7 @@
       "license": "CC-BY 4.0",
       "attribution": "Lapig/UFG via OpenAerialMap (HOTOSM)",
       "source_url": "https://openaerialmap.org/",
-      "purpose": "24630x13188 (3.1 mm/px, 325 MP, EPSG:32722) 3-band UInt8 non-COG drone orthophoto with internal per-dataset mask; ultra-high-res sub-centimeter imagery and COG conversion test."
+      "purpose": "24630x13188 (3.1 mm/px, 325 MP, EPSG:32722) 3-band UInt8 legacy COG (IFDs packed before data, missing LAYOUT=COG header) with internal per-dataset mask and out-of-range NoData (-10000); sub-centimeter imagery and COG header upgrade test."
     },
     {
       "id": "drone_ortho_1cm_gp",
@@ -161,7 +161,7 @@
       "id": "usgs_dem_1m_co",
       "tier": "ultra",
       "filename": "usgs_3dep_1m_colorado_noncog_dem_f32.tif",
-      "category": "1-meter LiDAR Float32 DEM (100.2 MP, 99.2% valid, Non-COG LZW)",
+      "category": "1-meter LiDAR Float32 DEM (100.2 MP, 99.2% valid, legacy LZW COG missing LAYOUT=COG)",
       "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CO_SoPlatteRiver_Lot2a_2013/TIFF/USGS_one_meter_x48y446_CO_SoPlatteRiver_Lot2a_2013.tif",
       "approx_mb": 399.5,
       "size_bytes": 399502070,
@@ -169,7 +169,7 @@
       "license": "Public Domain (U.S. Geological Survey)",
       "attribution": "USGS 3D Elevation Program (3DEP 1m LiDAR, CO_SoPlatteRiver_Lot2a_2013)",
       "source_url": "https://www.usgs.gov/3d-elevation-program",
-      "purpose": "10012x10012 (1.0 m/px, 100.2 MP, EPSG:26913) 1-band Float32 Non-COG LZW (no predictor) LiDAR DEM (99.2% valid Rocky Mountain foothills, 1526-1886 m); high-impact Non-COG to bit-exact ZSTD pred 3 COG benchmark."
+      "purpose": "10012x10012 (1.0 m/px, 100.2 MP, EPSG:26913) 1-band Float32 legacy LZW COG (no predictor, missing LAYOUT=COG header) LiDAR DEM (99.2% valid Rocky Mountain foothills, 1526-1886 m); high-impact legacy LZW to bit-exact ZSTD pred 3 COG benchmark."
     }
   ]
 }

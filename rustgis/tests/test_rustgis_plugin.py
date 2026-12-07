@@ -382,7 +382,9 @@ def test_unpacked_rgplugin_runs_standalone_over_json_lines(tmp_path):
         },
     )
     assert cmd_final["ok"]["ok"] is True
-    assert "| Codec |" in cmd_final["ok"]["report"]
+    report = cmd_final["ok"]["report"]
+    assert "Codec" in report and "Est. Size" in report and "Fidelity" in report
+    assert not any(tok in report for tok in ("###", "**", "`", "|---|"))
     assert any(e["call"]["op"] == "raster.info" for e in cmd_events)
 
 
@@ -813,3 +815,64 @@ def test_explicit_alpha_preserves_partial_transparency_and_blocks_lossy_jpeg(tmp
             str(bin_rgba), str(fail_jpeg_out), codec="JPEG", fourth_band="alpha", blocksize=256
         )
     assert not fail_jpeg_out.exists()
+
+
+def test_inspect_raster_detects_legacy_cog_vs_non_cog_byte_layout(tmp_path):
+    # 1) Create a real 1024x1024 COG with GDAL ghost header
+    src = _make_dem(tmp_path / "dem_1024.tif", size=1024)
+    cog_res = rio_engine.optimize_one_cog(
+        str(src), str(tmp_path / "dem_1024_COG.tif"), codec="DEFLATE", blocksize=256
+    )
+    cog_path = Path(cog_res["output"])
+    cog_info = rio_engine.inspect_raster(str(cog_path))
+    assert cog_info["is_cog"] is True
+    assert cog_info["legacy_cog"] is False
+
+    # 2) Strip the optional GDAL_STRUCTURAL_METADATA ghost header while keeping COG IFD/tile byte order
+    legacy_path = tmp_path / "dem_1024_legacy_cog.tif"
+    raw = bytearray(cog_path.read_bytes())
+    idx = raw.find(b"GDAL_STRUCTURAL_METADATA_SIZE=")
+    assert idx > 0
+    raw[idx : idx + 4] = b"XXXX"
+    legacy_path.write_bytes(bytes(raw))
+
+    legacy_info = rio_engine.inspect_raster(str(legacy_path))
+    assert legacy_info["ghost_header"] is None
+    assert legacy_info["is_cog"] is True
+    assert legacy_info["legacy_cog"] is True
+    assert any("Legacy COG" in h for h in legacy_info["health"])
+
+    # Plain-text inspect report must contain no raw Markdown markers
+    report = plugin_main._format_inspect_report(legacy_info, "Raster & COG Inspection: legacy")
+    assert "Legacy COG" in report
+    assert not any(tok in report for tok in ("###", "**", "`", "|---|"))
+
+    # 3) Non-COG tiled GTiff with appended overviews (overviews & IFDs written after main image tiles)
+    non_cog = tmp_path / "dem_1024_noncog.tif"
+    arr = np.arange(1024 * 1024, dtype=np.float32).reshape(1024, 1024)
+    with rasterio.open(
+        non_cog, "w", driver="GTiff", width=1024, height=1024, count=1, dtype="float32",
+        tiled=True, blockxsize=256, blockysize=256, compress="deflate",
+        crs=CRS.from_epsg(32610), transform=Affine(1.0, 0.0, 500000.0, 0.0, -1.0, 4200000.0),
+    ) as dst:
+        dst.write(arr, 1)
+    with rasterio.open(non_cog, "r+") as dst:
+        dst.build_overviews([2, 4], rasterio.enums.Resampling.average)
+    non_cog_info = rio_engine.inspect_raster(str(non_cog))
+    assert non_cog_info["is_cog"] is False
+    assert non_cog_info["legacy_cog"] is False
+    assert any("IFD" in issue or "Overview" in issue for issue in non_cog_info["cog_issues"])
+
+    # 4) Out-of-range NoData health check on integer dtype (simulating external writer tag 42113)
+    bad_nd = tmp_path / "uint16_bad_nd.tif"
+    with rasterio.open(
+        bad_nd, "w", driver="GTiff", width=64, height=64, count=1, dtype="uint16", nodata=10000,
+        crs=CRS.from_epsg(32610), transform=Affine(1.0, 0.0, 500000.0, 0.0, -1.0, 4200000.0),
+    ) as dst:
+        dst.write(np.zeros((1, 64, 64), dtype=np.uint16))
+    nd_bytes = bad_nd.read_bytes()
+    assert b"10000\x00" in nd_bytes
+    bad_nd.write_bytes(nd_bytes.replace(b"10000\x00", b"70000\x00", 1))
+    bad_info = rio_engine.inspect_raster(str(bad_nd))
+    assert bad_info["nodata"] == 70000.0
+    assert any("Out-of-range NoData" in h for h in bad_info["health"])

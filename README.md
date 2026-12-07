@@ -86,7 +86,7 @@ Whole-raster benchmarks across multi-gigabyte open-source GeoTIFFs covering all 
 |---|---|---|---|---|---|
 | **1.10-GP Drone Orthophoto** (`drone_ortho_1cm_gp`) | `30,999 × 35,552` (`1.10 GP`, `3.31 GB` raw BigTIFF, `1.0 cm/px`) | `3.31 GB` raw BigTIFF / `157.1 MB` OAM JPEG COG | `116.8 MB` WebP q75 COG (`166.5 MB` Auto-route JPEG q80) | **−96.5%** vs raw (**−25.6%** vs OAM JPEG) | Valid OGC COG, 7 overviews `[2..128]`, mask preserved, `37.83 dB` WebP / `46.79 dB` JPEG PSNR |
 | **Full-CONUS NLCD 2021 Land Cover** (`nlcd_conus_30m`) | `161,190 × 104,424` (`16.83 GP`, `16.83 GB` raw, `30 m/px`) | `16.83 GB` raw / `1.636 GB` USGS LZW COG | `1.621 GB` ZSTD COG (`effort=max`, sparse) | **−90.4%** vs raw (**−0.9%** vs USGS LZW, `78.4 s`) | **Bit-exact** (`0` mismatches across all `16.83B` pixels), exact NLCD palette & 11 NEAREST overviews |
-| **USGS 1 m Colorado LiDAR DEM** (`usgs_dem_1m_co`) | `10,012 × 10,012` (`100.2 MP`, `401.0 MB` raw, `1.0 m/px`) | `399.5 MB` Non-COG LZW (`LAYOUT=None`, no pred) | `200.3 MB` Auto-route ZSTD COG (`pred 3`) | **−49.9%** vs USGS LZW (**−50.0%** vs raw, `1.44 s`; `LERC ±0.01 m` ~`71.9 MB` / **−82.0%**) | **Bit-exact** (`0.000 m` max diff across `99.46M` terrain cells; `0` NoData mismatches), valid OGC COG |
+| **USGS 1 m Colorado LiDAR DEM** (`usgs_dem_1m_co`) | `10,012 × 10,012` (`100.2 MP`, `401.0 MB` raw, `1.0 m/px`) | `399.5 MB` Legacy LZW COG (no pred, no `LAYOUT=COG`) | `200.3 MB` Auto-route ZSTD COG (`pred 3`) | **−49.9%** vs USGS LZW (**−50.0%** vs raw, `1.44 s`; `LERC ±0.01 m` ~`71.9 MB` / **−82.0%**) | **Bit-exact** (`0.000 m` max diff across `99.46M` terrain cells; `0` NoData mismatches), valid OGC COG |
 
 ### 1. Whole 1.10-Gigapixel 1 cm Drone Orthophoto (`3.31 GB` Raw BigTIFF → `116.8 MB` WebP COG)
 
@@ -110,14 +110,14 @@ Processing the **entire contiguous United States** (`161,190 × 104,424`, `16.83
 python -m rasteropt --cli cog test_samples/nlcd_2021_conus_30m_palette.tif -c ZSTD --effort max --sparse
 ```
 
-### 3. Whole 1-Meter USGS Colorado Front Range LiDAR DEM (`399.5 MB` Non-COG LZW → `200.3 MB` Bit-Exact ZSTD COG)
+### 3. Whole 1-Meter USGS Colorado Front Range LiDAR DEM (`399.5 MB` Legacy LZW COG → `200.3 MB` Bit-Exact ZSTD COG)
 
-A full **`10 km × 10 km` 1 m LiDAR tile** of Colorado's South Platte / Front Range (`10,012 × 10,012`, `EPSG:26913`, `99.2%` valid terrain from `1,526–1,890 m`) distributed by USGS as a **Non-COG `LZW` (`predictor=1`) GeoTIFF** at **`399.5 MB`** was upgraded by **Auto-route** (`ZSTD`, floating-point `predictor=3`) into a **`200.3 MB`** verified OGC COG (**−49.9%** vs USGS LZW, halving storage) in **`1.44 s`**. Full-raster verification confirmed **`0.000000 m`** maximum elevation difference across all **99,462,082** terrain pixels and **0 mismatches** across all **778,062** `NoData` cells. For `±1 cm`-tolerant elevation workflows, **Codec Advisor** further identified `LERC+ZSTD (±0.01 m)` at an estimated **`~71.9 MB`** (**−82.0%** vs USGS LZW).
+A full **`10 km × 10 km` 1 m LiDAR tile** of Colorado's South Platte / Front Range (`10,012 × 10,012`, `EPSG:26913`, `99.2%` valid terrain from `1,526–1,890 m`) distributed by USGS as a **legacy `LZW` (`predictor=1`, missing `LAYOUT=COG`) GeoTIFF** at **`399.5 MB`** was upgraded by **Auto-route** (`ZSTD`, floating-point `predictor=3`) into a **`200.3 MB`** verified OGC COG (**−49.9%** vs USGS LZW, halving storage) in **`1.44 s`**. Full-raster verification confirmed **`0.000000 m`** maximum elevation difference across all **99,462,082** terrain pixels and **0 mismatches** across all **778,062** `NoData` cells. For `±1 cm`-tolerant elevation workflows, **Codec Advisor** further identified `LERC+ZSTD (±0.01 m)` at an estimated **`~71.9 MB`** (**−82.0%** vs USGS LZW).
 
-![Whole 10 km x 10 km USGS 3DEP 1 m Colorado Front Range LiDAR DEM halved from 399.5 MB Non-COG LZW to 200.3 MB bit-exact ZSTD COG in 1.44 s](docs/images/example-1m-lidar-dem.png)
+![Whole 10 km x 10 km USGS 3DEP 1 m Colorado Front Range LiDAR DEM halved from 399.5 MB Legacy LZW COG to 200.3 MB bit-exact ZSTD COG in 1.44 s](docs/images/example-1m-lidar-dem.png)
 
 ```powershell
-# Bit-exact Auto-route optimization (Non-COG LZW -> ZSTD + floating-point predictor 3 COG)
+# Bit-exact Auto-route optimization (Legacy LZW COG -> ZSTD + floating-point predictor 3 COG)
 python -m rasteropt --cli cog test_samples/usgs_3dep_1m_colorado_noncog_dem_f32.tif --auto-route
 
 # Benchmark lossless vs LERC+ZSTD tolerances on sample windows

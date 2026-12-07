@@ -14,6 +14,45 @@ POLYGON_TYPES = (3, 6, 7, 10, 12, 15)   # Polygon, MultiPolygon, GeometryCollect
 
 THUMB_MAX_FULLRES_PX = 64e6   # without overviews, auto-preview rasters up to 64 MP
 
+_INT_DTYPE_RANGES = {
+    'Byte': (0, 255),
+    'Int8': (-128, 127),
+    'UInt16': (0, 65535),
+    'Int16': (-32768, 32767),
+    'UInt32': (0, 4294967295),
+    'Int32': (-2147483648, 2147483647),
+    'UInt64': (0, 18446744073709551615),
+    'Int64': (-9223372036854775808, 9223372036854775807),
+}
+
+
+def out_of_range_nodata_note(bands):
+    """Return a gis_notes warning dict if any integer band's NoData falls outside its dtype range."""
+    bad = []
+    for b in bands or ():
+        dtype = b.get('dtype')
+        bounds = _INT_DTYPE_RANGES.get(dtype)
+        nd = b.get('nodata')
+        if not bounds or nd is None or isinstance(nd, bool) or not isinstance(nd, (int, float)):
+            continue
+        if not math.isfinite(nd):
+            continue
+        lo, hi = bounds
+        if nd < lo or nd > hi:
+            bad.append((b.get('band', '?'), dtype, nd, lo, hi))
+    if not bad:
+        return None
+    _, dtype, nd, lo, hi = bad[0]
+    nd_str = str(int(nd)) if nd == int(nd) else '{:g}'.format(nd)
+    band_lbl = 'Band {}'.format(bad[0][0]) if len(bad) == 1 else 'Bands {}'.format(', '.join(str(x[0]) for x in bad))
+    return dict(
+        lvl='warn',
+        label='Out-of-range NoData value',
+        detail='{} NoData ({}) is outside {} range ({}..{}); pixels cannot hold this value'.format(
+            band_lbl, nd_str, dtype, lo, hi
+        ),
+    )
+
 
 class InspectError(Exception):
     pass
@@ -403,6 +442,9 @@ def _inspect_raster(path):
     if info.get('dtype') in ('Float32', 'Float64') and info.get('nodata') is None and not info.get('has_alpha'):
         gis_notes.append(dict(lvl='info', label='No NoData value set',
                               detail='Floating-point raster has no explicit NoData value'))
+    nodata_warn = out_of_range_nodata_note(bands)
+    if nodata_warn:
+        gis_notes.append(nodata_warn)
     if info.get('side_files'):
         gis_notes.append(dict(lvl='info', label='Sidecar files attached',
                               detail='{} — keep alongside main file or embed via Optimize'.format(', '.join(info['side_files'][:4]))))

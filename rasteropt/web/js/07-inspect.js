@@ -167,7 +167,17 @@ function renderInspectDetail() {
 
   const cogOk = !!inf.cog?.valid;
   const srcPair = S.sourceMap[fkey(inf.path)];
-  const pxTxt = inf.pixel_size ? `${Number(Math.abs(inf.pixel_size[0]).toPrecision(5))} × ${Number(Math.abs(inf.pixel_size[1]).toPrecision(5))} ${inf.units || ''}` : '—';
+  const shortUnit = u => ({ metre: 'm', meter: 'm', metres: 'm', meters: 'm', degree: '°', degrees: '°', foot: 'ft', feet: 'ft', 'us survey foot': 'ft', kilometre: 'km', kilometer: 'km' }[String(u || '').toLowerCase()] || u || '');
+  const pxFull = inf.pixel_size ? `${Number(Math.abs(inf.pixel_size[0]).toPrecision(5))} × ${Number(Math.abs(inf.pixel_size[1]).toPrecision(5))}${inf.units ? ' ' + inf.units : ''}` : '—';
+  let pxTxt = '—';
+  if (inf.pixel_size) {
+    const px0 = Number(Math.abs(inf.pixel_size[0]).toPrecision(5));
+    const px1 = Number(Math.abs(inf.pixel_size[1]).toPrecision(5));
+    const u = shortUnit(inf.units);
+    pxTxt = (!inf.non_square_px && px0 === px1)
+      ? `${px0}${u ? ' ' + u : ''}`
+      : `${px0} × ${px1}${u ? ' ' + u : ''}`;
+  }
   const extTxt = inf.extent ? inf.extent.map(v => Number(v.toFixed(3))).join(', ') : '—';
   const wgsTxt = inf.extent_wgs84 ? `${inf.extent_wgs84[0]}, ${inf.extent_wgs84[1]}  →  ${inf.extent_wgs84[2]}, ${inf.extent_wgs84[3]}` : '—';
   const ratioSub = !inf.raw_bytes ? ''
@@ -231,7 +241,7 @@ function renderInspectDetail() {
       </div>
       <div class="mcell">
         <span class="mlbl">Pixel Size</span>
-        <b class="mval">${esc(pxTxt)}</b>
+        <b class="mval" title="${esc(pxFull)}">${esc(pxTxt)}</b>
         <span class="msub">${inf.area_sqkm != null ? `Area: ${fmtArea(inf.area_sqkm)}` : (inf.rotated ? 'Rotated grid' : 'North-up grid')}</span>
       </div>
       <div class="mcell">

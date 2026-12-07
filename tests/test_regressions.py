@@ -23,7 +23,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR))
 
 from rasteropt import app as ro_app  # noqa: E402
-from rasteropt import bench, common, compress, engine, verify  # noqa: E402
+from rasteropt import bench, common, compress, engine, inspector, verify  # noqa: E402
 
 
 def web_js():
@@ -102,6 +102,17 @@ class TestPlanningAndRouting(unittest.TestCase):
         fb.done(1, 4, 2)
         self.assertEqual(fb.failed, 1)
         self.assertEqual(lines[-1], "D|1|4|2|1")
+
+    def test_out_of_range_nodata_warns_on_integer_bands(self):
+        note = inspector.out_of_range_nodata_note([{"band": 1, "dtype": "Byte", "nodata": -10000.0}])
+        self.assertIsNotNone(note)
+        self.assertEqual(note["lvl"], "warn")
+        self.assertIn("-10000", note["detail"])
+        self.assertIn("0..255", note["detail"])
+        self.assertIsNotNone(inspector.out_of_range_nodata_note([{"band": 2, "dtype": "UInt16", "nodata": 70000}]))
+        self.assertIsNone(inspector.out_of_range_nodata_note([{"band": 1, "dtype": "Byte", "nodata": 255}]))
+        self.assertIsNone(inspector.out_of_range_nodata_note([{"band": 1, "dtype": "Float32", "nodata": -9999.0}]))
+        self.assertIsNone(inspector.out_of_range_nodata_note([{"band": 1, "dtype": "Byte", "nodata": None}]))
 
     def test_plan_outputs_protects_symlinks_and_excluded_files(self):
         with tempfile.TemporaryDirectory() as td:

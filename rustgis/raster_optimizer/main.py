@@ -222,7 +222,7 @@ def _resolve_active_raster(
         except PluginError as exc:
             msg = (
                 f"Raster layer '{layer_name}' does not expose a local file path and could not be "
-                f"exported via `share.exportRaster` ({exc}). Use **File & Batch Tools** to pick the file from disk."
+                f"exported via share.exportRaster ({exc}). Use File & Batch Tools to pick the file from disk."
             )
             host.notify(msg, error=True)
             yield layer_name, None, False, info, {"ok": False, "found": True, "local": False, "report": msg}
@@ -231,7 +231,7 @@ def _resolve_active_raster(
         if not staged.is_file():
             msg = (
                 f"Staging export for '{layer_name}' did not create a GeoTIFF. "
-                "Use **File & Batch Tools** to pick the file from disk."
+                "Use File & Batch Tools to pick the file from disk."
             )
             host.notify(msg, error=True)
             yield layer_name, None, False, info, {"ok": False, "found": True, "local": False, "report": msg}
@@ -251,45 +251,56 @@ def _format_savings_line(res: dict[str, Any]) -> str:
     return f"{orig} -> {fin} ({pct:.1f}% smaller)"
 
 
-def _format_inspect_markdown(info: dict[str, Any], title: str) -> str:
-    cog_badge = "Valid COG (`LAYOUT=COG`)" if info["is_cog"] else "Not a COG"
+def _format_inspect_report(info: dict[str, Any], title: str) -> str:
+    if info["is_cog"]:
+        cog_badge = (
+            "Legacy COG (IFDs packed before data; missing LAYOUT=COG header)"
+            if info.get("legacy_cog")
+            else f"Valid COG ({info.get('layout') or 'LAYOUT=COG'})"
+        )
+    else:
+        cog_badge = "Not a COG"
     blk = f"{info['block_shape'][0]}x{info['block_shape'][1]}" if info.get("block_shape") else "strip"
     res = info.get("resolution")
     res_str = f"{res[0]:.6g} x {res[1]:.6g}" if res else "n/a"
+    ovrs = ", ".join(str(x) for x in info["overviews"]) if info.get("overviews") else "none"
+    comp_str = info["compression"] + (f" (predictor {info['predictor']})" if info.get("predictor") else "")
     lines = [
-        f"### {title}",
-        f"- **File:** `{info['path']}` ({fmt_bytes(info['size_bytes'])}; uncompressed {fmt_bytes(info['raw_bytes'])})",
-        f"- **COG status:** {cog_badge}",
-        f"- **Driver / Layout:** `{info['driver']}` | Tiled: `{'Yes (' + blk + ')' if info['tiled'] else 'No'}` | Overviews: `{info['overviews'] or 'none'}`",
-        f"- **Dimensions:** {info['width']} x {info['height']} px, {info['bands']} band(s), `{info['dtype']}`"
+        title,
+        "-" * min(len(title), 60),
+        f"  File:        {info['path']} ({fmt_bytes(info['size_bytes'])}; uncompressed {fmt_bytes(info['raw_bytes'])})",
+        f"  COG status:  {cog_badge}",
+        f"  Layout:      {info['driver']} | Tiled: {'Yes (' + blk + ')' if info['tiled'] else 'No'} | Overviews: {ovrs}",
+        f"  Dimensions:  {info['width']} x {info['height']} px, {info['bands']} band(s), {info['dtype']}"
         + (" (palette)" if info["palette"] else ""),
-        f"- **Compression:** `{info['compression']}`" + (f" (predictor `{info['predictor']}`)" if info.get("predictor") else ""),
-        f"- **CRS:** `{info['crs'] or 'None'}` | **Resolution:** `{res_str}` | **NoData:** `{info['nodata']}`",
-        f"- **Recommended Auto-route codec:** `{info['recommended_codec']}`",
+        f"  Compression: {comp_str}",
+        f"  CRS / Res:   {info['crs'] or 'None'} | Resolution: {res_str} | NoData: {info['nodata']}",
+        f"  Recommended: {info['recommended_codec']} (Auto-route)",
     ]
     if info.get("cog_issues"):
-        lines.append("\n**COG checks:**")
+        lines.append("\nCOG checks:")
         for issue in info["cog_issues"]:
-            lines.append(f"- {issue}")
+            lines.append(f"  - {issue}")
     if info.get("health"):
-        lines.append("\n**Health notes:**")
+        lines.append("\nHealth notes:")
         for note in info["health"]:
-            lines.append(f"- {note}")
+            lines.append(f"  - {note}")
     return "\n".join(lines)
 
 
-def _format_advisor_markdown(adv: dict[str, Any], title: str) -> str:
+def _format_advisor_report(adv: dict[str, Any], title: str) -> str:
     lines = [
-        f"### {title}",
-        f"- **Raster:** `{adv['file']}` ({adv['width']} x {adv['height']}, {adv['bands']} band(s), `{adv['dtype']}`, source `{adv['src_compression']}`, {fmt_bytes(adv['src_bytes'])})",
-        f"- **Sample:** {adv['windows']} window(s), {adv['sample_px']:,} px ({adv['sample_pct']:.1f}% of raster) | **Auto-route:** `{adv['recommended_codec']}`",
+        title,
+        "-" * min(len(title), 60),
+        f"  Raster: {adv['file']} ({adv['width']} x {adv['height']}, {adv['bands']} band(s), {adv['dtype']}, {adv['src_compression']}, {fmt_bytes(adv['src_bytes'])})",
+        f"  Sample: {adv['windows']} window(s), {adv['sample_px']:,} px ({adv['sample_pct']:.1f}%) | Auto-route: {adv['recommended_codec']}",
         "",
-        "| Codec | Family | Est. Size | vs Source | Write | Read | Fidelity |",
-        "|---|---|---:|---:|---:|---:|---|",
+        f"  {'Codec':<24s} {'Family':<9s} {'Est. Size':>10s} {'vs Source':>10s} {'Write':>10s} {'Read':>10s}  Fidelity",
+        "  " + "-" * 89,
     ]
     for r in adv["results"]:
         if not r.get("ok"):
-            lines.append(f"| {r['label']} | {r['family']} | failed | - | - | - | {r.get('error', '')} |")
+            lines.append(f"  {r['label']:<24s} {r['family']:<9s} {'failed':>10s} {'-':>10s} {'-':>10s} {'-':>10s}  {r.get('error', '')}")
             continue
         sav = r["est_savings_pct"]
         sav_str = f"-{sav:.1f}%" if sav >= 0 else f"+{abs(sav):.1f}%"
@@ -299,12 +310,14 @@ def _format_advisor_markdown(adv: dict[str, Any], title: str) -> str:
             fid = f"PSNR {r['psnr']:.1f} dB (max {r['max_err']:.0f})"
         else:
             fid = f"RMSE {r['rmse']:.4g} (max {r['max_err']:.4g})"
+        w_str = f"{r['write_mbs']:.1f} MB/s"
+        r_str = f"{r['read_mbs']:.1f} MB/s"
         lines.append(
-            f"| {r['label']} | {r['family']} | {fmt_bytes(r['est_bytes'])} | {sav_str} | "
-            f"{r['write_mbs']:.1f} MB/s | {r['read_mbs']:.1f} MB/s | {fid} |"
+            f"  {r['label']:<24s} {r['family']:<9s} {fmt_bytes(r['est_bytes']):>10s} {sav_str:>10s} "
+            f"{w_str:>10s} {r_str:>10s}  {fid}"
         )
     lines.append("")
-    lines.append("*Note: COG output adds ~25-33% for the internal overview pyramid.*")
+    lines.append("Note: COG output adds ~25-33% for the internal overview pyramid.")
     return "\n".join(lines)
 
 
@@ -631,7 +644,7 @@ def _cmd_optimize_active_cog(req: Request) -> dict[str, Any]:
             str(src_path), out_dir_raw, suffix, if_exists, save_to_temp
         )
         if skipped:
-            msg = f"Skipped '{layer_name}': output already exists (`{out_path}`)."
+            msg = f"Skipped '{layer_name}': output already exists ({out_path})."
             host.notify(msg)
             return {"ok": True, "skipped": True, "output": out_path, "report": msg}
 
@@ -658,21 +671,23 @@ def _cmd_optimize_active_cog(req: Request) -> dict[str, Any]:
                 host.run("layer.addData", {"path": str(resolved), "name": resolved.stem})
                 added = True
             except PluginError as exc:
-                add_warn = f"\n- **Map load warning:** Could not add COG automatically ({exc})."
+                add_warn = f"  Map warning: Could not add COG automatically ({exc})."
 
+        title = f"Optimized to COG: {layer_name}"
         lines = [
-            f"### Optimized to COG: {layer_name}",
-            f"- **{'Output (temporary)' if is_temp else 'Output'}:** `{resolved}`",
-            f"- **Codec / Tiles:** `{res['codec']}`, `{res['blocksize']}px`, overviews `{res['resampling']}`",
-            f"- **Size:** {_format_savings_line(res)} ({fmt_time(res['elapsed_s'])})",
-            f"- **Added to map:** {'Yes (`' + resolved.stem + '`)' if added else 'No'}",
+            title,
+            "-" * min(len(title), 60),
+            f"  {'Output (temp)' if is_temp else 'Output'}:      {resolved}",
+            f"  Codec / Tiles: {res['codec']}, {res['blocksize']}px, overviews {res['resampling']}",
+            f"  Size:          {_format_savings_line(res)} ({fmt_time(res['elapsed_s'])})",
+            f"  Added to map:  {'Yes (' + resolved.stem + ')' if added else 'No'}",
         ]
         if staged:
-            lines.append("- **Note:** Layer had no local disk path exposed and was staged via `share.exportRaster`.")
+            lines.append("  Note: Layer had no local disk path exposed and was staged via share.exportRaster.")
         for note in res.get("notes", []):
-            lines.append(f"- **Note:** {note}")
+            lines.append(f"  Note: {note}")
         if add_warn:
-            lines.append(add_warn.lstrip("\n"))
+            lines.append(add_warn)
 
         host.notify(f"COG ready: {resolved.name} ({res['codec']}, {_format_savings_line(res)})")
         return {
@@ -702,7 +717,7 @@ def _cmd_compress_active(req: Request) -> dict[str, Any]:
             str(src_path), out_dir_raw, suffix, if_exists, save_to_temp
         )
         if skipped:
-            msg = f"Skipped '{layer_name}': output already exists (`{out_path}`)."
+            msg = f"Skipped '{layer_name}': output already exists ({out_path})."
             host.notify(msg)
             return {"ok": True, "skipped": True, "output": out_path, "report": msg}
 
@@ -722,7 +737,7 @@ def _cmd_compress_active(req: Request) -> dict[str, Any]:
             fourth_band=_as_text(req.params.get("fourth_band"), "auto"),
         )
         if res["status"] == "SKIPPED_LARGER":
-            msg = f"### Kept Original: {layer_name}\n" + "\n".join(f"- {n}" for n in res["notes"])
+            msg = f"Kept Original: {layer_name}\n" + "\n".join(f"  - {n}" for n in res["notes"])
             host.notify(f"Size guard kept original for {layer_name}")
             return {"ok": True, "skipped": True, "layer": layer_name, "result": res, "report": msg}
 
@@ -736,21 +751,23 @@ def _cmd_compress_active(req: Request) -> dict[str, Any]:
                 host.run("layer.addData", {"path": str(resolved), "name": resolved.stem})
                 added = True
             except PluginError as exc:
-                add_warn = f"\n- **Map load warning:** Could not add GeoTIFF automatically ({exc})."
+                add_warn = f"  Map warning: Could not add GeoTIFF automatically ({exc})."
 
+        title = f"Compressed GeoTIFF: {layer_name}"
         lines = [
-            f"### Compressed GeoTIFF: {layer_name}",
-            f"- **{'Output (temporary)' if is_temp else 'Output'}:** `{resolved}`",
-            f"- **Codec:** `{res['codec']}` | Tiled: `{'Yes (' + str(res['blocksize']) + 'px)' if res['tiled'] else 'No'}`",
-            f"- **Size:** {_format_savings_line(res)} ({fmt_time(res['elapsed_s'])})",
-            f"- **Added to map:** {'Yes (`' + resolved.stem + '`)' if added else 'No'}",
+            title,
+            "-" * min(len(title), 60),
+            f"  {'Output (temp)' if is_temp else 'Output'}:      {resolved}",
+            f"  Codec:         {res['codec']} | Tiled: {'Yes (' + str(res['blocksize']) + 'px)' if res['tiled'] else 'No'}",
+            f"  Size:          {_format_savings_line(res)} ({fmt_time(res['elapsed_s'])})",
+            f"  Added to map:  {'Yes (' + resolved.stem + ')' if added else 'No'}",
         ]
         if staged:
-            lines.append("- **Note:** Layer had no local disk path exposed and was staged via `share.exportRaster`.")
+            lines.append("  Note: Layer had no local disk path exposed and was staged via share.exportRaster.")
         for note in res.get("notes", []):
-            lines.append(f"- **Note:** {note}")
+            lines.append(f"  Note: {note}")
         if add_warn:
-            lines.append(add_warn.lstrip("\n"))
+            lines.append(add_warn)
 
         host.notify(f"Compressed {resolved.name} ({res['codec']}, {_format_savings_line(res)})")
         return {
@@ -773,23 +790,25 @@ def _cmd_inspect_active_raster(req: Request) -> dict[str, Any]:
         if src_path is None:
             rinfo = rinfo or {}
             bands = rinfo.get("bands") or []
+            title = f"Raster Inspection: {layer_name}"
             lines = [
-                f"### Raster Inspection: {layer_name}",
-                f"- **Source:** `{rinfo.get('source') or 'in-memory / not exposed by RustGIS'}`",
-                f"- **Dimensions:** {rinfo.get('width', '?')} x {rinfo.get('height', '?')} px, "
-                f"{len(bands)} band(s), `{rinfo.get('dataType', 'unknown')}`",
-                f"- **CRS:** `{rinfo.get('crs') or 'None'}` | **NoData:** `{rinfo.get('noData')}`",
-                "- **COG structural check:** Requires a local disk file path. Use **File & Batch Tools** "
+                title,
+                "-" * min(len(title), 60),
+                f"  Source:     {rinfo.get('source') or 'in-memory / not exposed by RustGIS'}",
+                f"  Dimensions: {rinfo.get('width', '?')} x {rinfo.get('height', '?')} px, "
+                f"{len(bands)} band(s), {rinfo.get('dataType', 'unknown')}",
+                f"  CRS / ND:   {rinfo.get('crs') or 'None'} | NoData: {rinfo.get('noData')}",
+                "  COG check:  Requires a local disk file path. Use File & Batch Tools "
                 "or load the GeoTIFF from disk for full IFD/COG inspection.",
             ]
             host.notify(f"Inspected {layer_name} (metadata only — no disk path exposed)")
             return {"ok": True, "found": True, "local": False, "layer": layer_name, "report": "\n".join(lines)}
 
         info = inspect_raster(str(src_path))
-        report = _format_inspect_markdown(info, f"Raster & COG Inspection: {layer_name}")
+        report = _format_inspect_report(info, f"Raster & COG Inspection: {layer_name}")
+        cog_short = "Legacy COG" if info.get("legacy_cog") else ("Valid COG" if info["is_cog"] else "Not a COG")
         host.notify(
-            f"{info['file']}: {'Valid COG' if info['is_cog'] else 'Not a COG'} "
-            f"({info['compression']}, {fmt_bytes(info['size_bytes'])})"
+            f"{info['file']}: {cog_short} ({info['compression']}, {fmt_bytes(info['size_bytes'])})"
         )
         return {
             "ok": True,
@@ -811,9 +830,9 @@ def _cmd_advise_active_raster(req: Request) -> dict[str, Any]:
             sample_size=_as_int(req.params.get("sample_size"), 1024, "sample_size"),
             spread=_as_bool(req.params.get("spread"), True),
         )
-        report = _format_advisor_markdown(adv, f"Codec Advisor: {layer_name}")
+        report = _format_advisor_report(adv, f"Codec Advisor: {layer_name}")
         if staged:
-            report += "\n\n*Note: Layer had no local disk path exposed and was staged via `share.exportRaster`.*"
+            report += "\nNote: Layer had no local disk path exposed and was staged via share.exportRaster."
         host.notify(f"Codec Advisor finished for {layer_name} (Auto-route: {adv['recommended_codec']})")
         return {
             "ok": True,
@@ -853,7 +872,7 @@ def _cmd_load_last_output(req: Request) -> dict[str, Any]:
         "path": str(resolved),
         "name": shown_name,
         "result": added,
-        "report": f"Loaded **{resolved.name}** (`{resolved}`) into the current map as `{shown_name}`.",
+        "report": f"Loaded {resolved.name} ({resolved}) into the current map as '{shown_name}'.",
     }
 
 
