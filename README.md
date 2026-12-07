@@ -80,49 +80,51 @@ only 45% smaller (lossless ZSTD). Sources that are already compressed save less.
 
 ## Visual Examples (Real-World Data)
 
-Real production benchmarks on three ultra-high-resolution open-source GeoTIFFs (referenced by URL in [`tools/sample_rasters.json`](tools/sample_rasters.json); run `python tools/fetch_test_samples.py --tier ultra` to download all three locally into `.gitignore`-protected `test_samples/`):
+Whole-raster benchmarks across multi-gigabyte open-source GeoTIFFs covering all three Raster Optimizer data families (referenced by URL in [`tools/sample_rasters.json`](tools/sample_rasters.json); run `python tools/fetch_test_samples.py --tier ultra` to fetch them locally into `.gitignore`-protected `test_samples/`):
 
-| Dataset | Dimensions & GSD | Before | After (Raster Optimizer) | Savings | Verification |
+| Dataset (Whole Raster) | Dimensions & Uncompressed Size | Before | After (Raster Optimizer) | Savings | Verification |
 |---|---|---|---|---|---|
-| Sub-cm drone ortho (`drone_ortho_3mm`) | `24,630 × 13,188` (`324.8 MP`, `3.1 mm/px`) | `57.37 MB` JPEG (non-COG) | `41.15 MB` WebP q75 COG | **−28.3%** vs source (`−95.8%` vs raw) | Valid OGC COG, 6 overviews, mask kept (`37.66 dB` PSNR, `34.0 s`) |
-| Gigapixel drone ortho (`drone_ortho_1cm_gp`) | `30,999 × 35,552` (`1.10 GP`, `1.0 cm/px`) | `157.07 MB` JPEG q75 COG | `118.80 MB` WebP q75 COG | **−24.4%** vs JPEG COG (`−96.4%` vs `3.31 GB` raw) | Valid OGC COG, 7 overviews, mask kept (`37.75 dB` PSNR, `95.2 s`) |
-| USGS 3DEP 1 m LiDAR DEM (`usgs_dem_1m`) | `10,012 × 10,012` (`100.2 MP`, `1.0 m/px`) | `219.68 MB` LZW pred 3 COG | `164.22 MB` ZSTD pred 3 COG | **−25.2%** vs USGS LZW (`−59.0%` vs `401.0 MB` raw) | **Bit-exact** (`0.000 m` max diff across `57.41M` cells, `3.92 s`) |
+| **1.10-GP Drone Orthophoto** (`drone_ortho_1cm_gp`) | `30,999 × 35,552` (`1.10 GP`, `3.31 GB` raw BigTIFF, `1.0 cm/px`) | `3.31 GB` raw BigTIFF / `157.1 MB` OAM JPEG COG | `116.8 MB` WebP q75 COG (`166.5 MB` Auto-route JPEG q80) | **−96.5%** vs raw (**−25.6%** vs OAM JPEG) | Valid OGC COG, 7 overviews `[2..128]`, mask preserved, `37.83 dB` WebP / `46.79 dB` JPEG PSNR |
+| **Full-CONUS NLCD 2021 Land Cover** (`nlcd_conus_30m`) | `161,190 × 104,424` (`16.83 GP`, `16.83 GB` raw, `30 m/px`) | `16.83 GB` raw / `1.636 GB` USGS LZW COG | `1.621 GB` ZSTD COG (`effort=max`, sparse) | **−90.4%** vs raw (**−0.9%** vs USGS LZW, `78.4 s`) | **Bit-exact** (`0` mismatches across all `16.83B` pixels), exact NLCD palette & 11 NEAREST overviews |
+| **USGS 1 m Colorado LiDAR DEM** (`usgs_dem_1m_co`) | `10,012 × 10,012` (`100.2 MP`, `401.0 MB` raw, `1.0 m/px`) | `399.5 MB` Non-COG LZW (`LAYOUT=None`, no pred) | `200.3 MB` Auto-route ZSTD COG (`pred 3`) | **−49.9%** vs USGS LZW (**−50.0%** vs raw, `1.44 s`; `LERC ±0.01 m` ~`71.9 MB` / **−82.0%**) | **Bit-exact** (`0.000 m` max diff across `99.46M` terrain cells; `0` NoData mismatches), valid OGC COG |
 
-### 1. Sub-Centimeter Non-COG Orthophoto → Verified WebP COG (`3.1 mm/px`)
+### 1. Whole 1.10-Gigapixel 1 cm Drone Orthophoto (`3.31 GB` Raw BigTIFF → `116.8 MB` WebP COG)
 
-An already-compressed **324.8-megapixel** drone orthophoto (`24,630 × 13,188`, `3.12 mm/px`, `EPSG:32722`) lacking an OGC `LAYOUT=COG` structural header was converted into a verified Cloud Optimized GeoTIFF with WebP quality 75, shrinking storage from **`57.37 MB` to `41.15 MB`** (**−28.3%** vs JPEG, **−95.8%** vs `974.5 MB` raw) in `34.0 s` while preserving all 6 internal overviews, the per-dataset transparency mask, and `37.66 dB` visual fidelity.
+Starting from a **`3.31 GB` uncompressed stripped BigTIFF** of the entire `30,999 × 35,552` **Kråkerøy Kirke** drone survey (`1.00 cm/px`, `EPSG:32632`, `3.31 GB` raw pixel payload — typical of unoptimized photogrammetry exports), **Auto-route** (`JPEG q80 COG`) reduced storage to **`166.5 MB`** (**−95.0%** vs raw, `85.4 s`, `46.79 dB` native detail), and **WebP q75 COG** compressed the full survey to **`116.8 MB`** (**−96.5%** vs raw, and **−25.6%** smaller than the original `157.1 MB` OpenAerialMap JPEG q75 COG) while keeping all 7 internal overviews (`[2..128]`), its transparency mask, and `37.83 dB` visual fidelity.
 
-![Sub-centimeter 3.1 mm/px non-COG drone orthophoto converted into a smaller verified WebP Cloud Optimized GeoTIFF](docs/images/example-3mm-ortho-cog.png)
-
-```powershell
-python -m rasteropt --cli cog test_samples/drone_ortho_3mm_noncog_rgb.tif -c WEBP -q 75
-```
-
-### 2. Gigapixel Drone Orthophoto Re-optimization (`1.0 cm/px` · `1.10 GP`)
-
-A **1.10-gigapixel** (`30,999 × 35,552`, `1.00 cm/px`, `EPSG:32632`) Cloud Optimized GeoTIFF of **Kråkerøy Kirke** (already JPEG q75 compressed at `157.07 MB`, `3.31 GB` uncompressed) was re-encoded to a WebP q75 COG at **`118.80 MB`** (**−24.4%** vs the original JPEG COG, **−96.4%** vs raw) in `95.2 s`, keeping 7 internal overviews (`[2..128]`), its transparency mask, and `37.75 dB` native detail.
-
-![1.0 cm/px 1.10-gigapixel Kråkerøy Kirke drone orthophoto re-optimized from 157.07 MB JPEG COG to 118.80 MB WebP COG](docs/images/example-1cm-gigapixel-cog.png)
+![Whole 1.10-gigapixel Kråkerøy Kirke drone orthophoto compressed from a 3.31 GB raw BigTIFF down to a 116.8 MB WebP Cloud Optimized GeoTIFF](docs/images/example-1cm-gigapixel-cog.png)
 
 ```powershell
+# Re-optimize or convert a whole gigapixel orthophoto to a compact WebP COG
 python -m rasteropt --cli cog test_samples/drone_ortho_1cm_gigapixel_rgb.tif -c WEBP -q 75
 ```
 
-### 3. 1-Meter USGS 3DEP LiDAR DEM — Bit-Exact ZSTD COG & Codec Advisor
+### 2. Whole Continental United States 30 m Land Cover (`16.83 GB` Raw / `16.83 GP` → `1.621 GB` ZSTD COG)
 
-A **100.2-megapixel** `Float32` 1 m LiDAR DEM tile (`10,012 × 10,012`, `EPSG:26916`, `AL_11County_B23`) shipped by USGS with `LZW` (`predictor=3`) at **`219.68 MB`** was optimized by **Auto-route** (`ZSTD`, floating-point `predictor=3`) down to **`164.22 MB`** (**−25.2%** vs USGS LZW, **−59.0%** vs `401.0 MB` raw) in **`3.92 s`**. Full-raster verification confirmed **`0.000000 m`** maximum elevation difference across all **57,406,023** terrain pixels and **0 mismatches** across all **42,834,121** `NoData` cells (`-999999`). For workflows that tolerate `±1 cm` vertical error, **Codec Advisor** further identified `LERC+ZSTD (±0.01 m)` at an estimated **`~42.7 MB`** (**−80.6%** vs USGS LZW).
+Processing the **entire contiguous United States** (`161,190 × 104,424`, `16.83 billion` categorical pixels, `16.83 GB` uncompressed `UInt8`, distributed by USGS/MRLC as a `1.636 GB` LZW COG), Raster Optimizer streamed the whole CONUS mosaic with `ZSTD` (`--effort max --sparse`) into a **`1.621 GB`** verified COG (**−90.4%** vs raw, and smaller than the USGS LZW distribution) in **`78.4 s`** (bounded `GDAL_CACHEMAX`). A full block-by-block check across all **16,832,104,560 pixels** confirmed **0 class mismatches** with the exact 256-entry NLCD color table and all 11 `NEAREST` overviews preserved.
 
-![USGS 3DEP 1 m Float32 LiDAR DEM compressed bit-exact with Auto-route ZSTD from 219.68 MB to 164.22 MB plus LERC+ZSTD Codec Advisor comparison](docs/images/example-1m-lidar-dem.png)
+![Whole Continental US NLCD 2021 16.83-gigapixel land-cover map optimized bit-exact to a 1.621 GB ZSTD COG with native 30 m Chesapeake detail](docs/images/example-conus-nlcd-cog.png)
 
 ```powershell
-# Bit-exact Auto-route optimization (ZSTD + floating-point predictor 3)
-python -m rasteropt --cli cog test_samples/usgs_3dep_1m_lidar_dem_f32.tif --auto-route
-
-# Benchmark lossless vs LERC+ZSTD tolerances on sample windows
-python -m rasteropt --cli bench test_samples/usgs_3dep_1m_lidar_dem_f32.tif --kind trial
+# Whole-CONUS lossless ZSTD COG with sparse empty-tile skipping
+python -m rasteropt --cli cog test_samples/nlcd_2021_conus_30m_palette.tif -c ZSTD --effort max --sparse
 ```
 
-*Open data attribution: 3.1 mm/px orthophoto © Lapig/UFG via OpenAerialMap ([CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)); 1.0 cm/px Kråkerøy Kirke orthophoto © Johannes Andersen via OpenAerialMap ([CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)); 1 m LiDAR DEM courtesy of the [U.S. Geological Survey 3DEP](https://www.usgs.gov/3d-elevation-program) (`AL_11County_B23`, U.S. Public Domain).*
+### 3. Whole 1-Meter USGS Colorado Front Range LiDAR DEM (`399.5 MB` Non-COG LZW → `200.3 MB` Bit-Exact ZSTD COG)
+
+A full **`10 km × 10 km` 1 m LiDAR tile** of Colorado's South Platte / Front Range (`10,012 × 10,012`, `EPSG:26913`, `99.2%` valid terrain from `1,526–1,890 m`) distributed by USGS as a **Non-COG `LZW` (`predictor=1`) GeoTIFF** at **`399.5 MB`** was upgraded by **Auto-route** (`ZSTD`, floating-point `predictor=3`) into a **`200.3 MB`** verified OGC COG (**−49.9%** vs USGS LZW, halving storage) in **`1.44 s`**. Full-raster verification confirmed **`0.000000 m`** maximum elevation difference across all **99,462,082** terrain pixels and **0 mismatches** across all **778,062** `NoData` cells. For `±1 cm`-tolerant elevation workflows, **Codec Advisor** further identified `LERC+ZSTD (±0.01 m)` at an estimated **`~71.9 MB`** (**−82.0%** vs USGS LZW).
+
+![Whole 10 km x 10 km USGS 3DEP 1 m Colorado Front Range LiDAR DEM halved from 399.5 MB Non-COG LZW to 200.3 MB bit-exact ZSTD COG in 1.44 s](docs/images/example-1m-lidar-dem.png)
+
+```powershell
+# Bit-exact Auto-route optimization (Non-COG LZW -> ZSTD + floating-point predictor 3 COG)
+python -m rasteropt --cli cog test_samples/usgs_3dep_1m_colorado_noncog_dem_f32.tif --auto-route
+
+# Benchmark lossless vs LERC+ZSTD tolerances on sample windows
+python -m rasteropt --cli bench test_samples/usgs_3dep_1m_colorado_noncog_dem_f32.tif --kind trial
+```
+
+*Open data attribution: 1.0 cm/px Kråkerøy Kirke orthophoto © Johannes Andersen via OpenAerialMap ([CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)); Contiguous US NLCD 2021 courtesy of USGS / MRLC (U.S. Public Domain, mirrored via `opengeos/datasets`); Colorado 1 m LiDAR DEM courtesy of the [U.S. Geological Survey 3DEP](https://www.usgs.gov/3d-elevation-program) (`CO_SoPlatteRiver_Lot2a_2013`, U.S. Public Domain).*
 
 ## Safe by design
 

@@ -26,9 +26,9 @@ The logo and the UI screenshots in `docs/images/` are generated from synthetic d
 The real-world visual example figures in `docs/images/` depict open-licensed datasets (which are
 referenced by URL in `tools/sample_rasters.json` and not redistributed in the repository):
 
-- `docs/images/example-3mm-ortho-cog.png` — derived from a 3.1 mm/px orthophoto by **Lapig/UFG** via
-  [OpenAerialMap](https://openaerialmap.org/) ([CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 - `docs/images/example-1cm-gigapixel-cog.png` — derived from the Kråkerøy Kirke orthophoto by
   **Johannes Andersen** via [OpenAerialMap](https://openaerialmap.org/) ([CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+- `docs/images/example-conus-nlcd-cog.png` — derived from **USGS / MRLC** NLCD 2021 Continental
+  United States 30 m land cover (`nlcd_2021_land_cover_30m`, U.S. Public Domain).
 - `docs/images/example-1m-lidar-dem.png` — derived from **U.S. Geological Survey 3DEP** 1 m LiDAR
-  elevation data (`AL_11County_B23`, U.S. Public Domain).
+  elevation data (`CO_SoPlatteRiver_Lot2a_2013`, U.S. Public Domain).

@@ -142,6 +142,34 @@
       "attribution": "USGS 3D Elevation Program (3DEP 1m LiDAR, AL_11County_B23)",
       "source_url": "https://www.usgs.gov/3d-elevation-program",
       "purpose": "10012x10012 (1.0 m/px, 100.2 MP, EPSG:26916) 1-band Float32 LZW LiDAR DEM (57.4% valid terrain 75-141 m, 42.7% NoData -999999); high-res DEM compression and predictor benchmark."
+    },
+    {
+      "id": "nlcd_conus_30m",
+      "tier": "ultra",
+      "filename": "nlcd_2021_conus_30m_palette.tif",
+      "category": "Full Continental US 30 m land cover (16.83 GP, 1.64 GB LZW palette)",
+      "url": "https://github.com/opengeos/datasets/releases/download/raster/nlcd_2021_land_cover_30m.tif",
+      "approx_mb": 1636.1,
+      "size_bytes": 1636130488,
+      "sha256": "c5f82962eaa547f2ab5f56d0ceabd1241815bf958172a155046e24c1fe46010c",
+      "license": "Public Domain (USGS / MRLC) / MIT (opengeos/datasets)",
+      "attribution": "USGS / MRLC NLCD 2021 via opengeos/datasets",
+      "source_url": "https://www.mrlc.gov/",
+      "purpose": "161190x104424 (16.83 gigapixels, 16.83 GB raw, 30 m/px, Albers Equal Area) 1-band UInt8 palette GeoTIFF (LZW); gigabyte-scale whole-CONUS lossless DEFLATE COG benchmark."
+    },
+    {
+      "id": "usgs_dem_1m_co",
+      "tier": "ultra",
+      "filename": "usgs_3dep_1m_colorado_noncog_dem_f32.tif",
+      "category": "1-meter LiDAR Float32 DEM (100.2 MP, 99.2% valid, Non-COG LZW)",
+      "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CO_SoPlatteRiver_Lot2a_2013/TIFF/USGS_one_meter_x48y446_CO_SoPlatteRiver_Lot2a_2013.tif",
+      "approx_mb": 399.5,
+      "size_bytes": 399502070,
+      "sha256": "8eb1bbc1f1fb67346e57beed1b727b3976db80a0e7b50beaae64e5cbf9fbe8ef",
+      "license": "Public Domain (U.S. Geological Survey)",
+      "attribution": "USGS 3D Elevation Program (3DEP 1m LiDAR, CO_SoPlatteRiver_Lot2a_2013)",
+      "source_url": "https://www.usgs.gov/3d-elevation-program",
+      "purpose": "10012x10012 (1.0 m/px, 100.2 MP, EPSG:26913) 1-band Float32 Non-COG LZW (no predictor) LiDAR DEM (99.2% valid Rocky Mountain foothills, 1526-1886 m); high-impact Non-COG to bit-exact ZSTD pred 3 COG benchmark."
     }
   ]
 }
