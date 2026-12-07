@@ -76,6 +76,19 @@ from a fresh output in that metadata only.
 `docs/images/icon-alt-fh6a.svg` is an alternative logo ("Quadtree Stream") that is not used. It is
 kept as an option for a future change of `rasteropt/web/icon.svg`.
 
+## Production test rasters
+
+Open-source and public-domain production test rasters are referenced by URL in
+`tools/sample_rasters.json` rather than stored in Git, and fetched on demand into `test_samples/`
+(which is listed in `.gitignore`):
+
+```powershell
+python tools/fetch_test_samples.py --list
+python tools/fetch_test_samples.py --tier standard
+python tools/fetch_test_samples.py --tier ultra
+python tools/fetch_test_samples.py
+```
+
 The QGIS plugin's tool icons, `qgis/raster_optimizer/icons/optimize.svg` and `compress.svg`, are the
 app's Optimize and Compress tab icons with their colours written in (slate `#7d8a98`, crimson
 `#fa1228`), since QGIS does not read the app's CSS variables.

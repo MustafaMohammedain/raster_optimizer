@@ -189,7 +189,7 @@ qgis/                    the QGIS plugin: Processing tools, toolbar and menu on 
   build_plugin.py        builds the plugin zip (copies the engine in)
   tests/                 the plugin's test, run inside QGIS
 tests/                   unit and GDAL integration tests of the app
-tools/                   script that makes the sample rasters for the screenshots and tests
+tools/                   synthetic sample generator (make_sample_rasters.py) and URL-based open test sample fetcher (fetch_test_samples.py, sample_rasters.json)
 docs/                    documentation and screenshots
 ```
 

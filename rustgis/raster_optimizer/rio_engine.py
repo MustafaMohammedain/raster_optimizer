@@ -169,18 +169,30 @@ def _band_nbits(ds: rasterio.DatasetReader) -> int | None:
     return int(raw) if raw and str(raw).isdigit() else None
 
 
+def _scan_band_binary(ds: rasterio.DatasetReader, band_index: int) -> tuple[bool, bool]:
+    """Return `(is_binary, scan_ok)` across all blocks of `band_index` for values outside {0, 255}."""
+    try:
+        for _, win in ds.block_windows(band_index):
+            arr = ds.read(band_index, window=win)
+            if arr.size and bool(np.any((arr != 0) & (arr != 255))):
+                return False, True
+        return True, True
+    except Exception:
+        return False, False
+
+
 def _inspect_fourth_band(
     ds: rasterio.DatasetReader,
     fourth_band: str = "auto",
-) -> tuple[bool, bool, str | None]:
-    """Return `(real_alpha, suspicious_alpha_data, note)` for the last band."""
+) -> tuple[bool, bool, bool, str | None]:
+    """Return `(real_alpha, suspicious_alpha_data, binary_alpha, note)` for the last band."""
     mode = str(fourth_band or "auto").strip().lower()
     if mode not in FOURTH_BAND_MODES:
         mode = "auto"
 
     nb = ds.count
     if nb < 2:
-        return False, False, None
+        return False, False, False, None
 
     is_tagged_alpha = bool(ds.colorinterp) and ds.colorinterp[-1] == ColorInterp.alpha
     dtype_last = _gdal_dtype(ds.dtypes[-1])
@@ -188,55 +200,71 @@ def _inspect_fourth_band(
 
     if mode == "data":
         note = f"Band {nb} treated as data band (fourth_band='data')." if nb == 4 else None
-        return False, is_tagged_alpha, note
+        return False, is_tagged_alpha, False, note
 
     if mode == "alpha":
-        if is_byte:
-            return True, False, None
-        return False, is_tagged_alpha, f"Band {nb} is {dtype_last}; cannot treat as 8-bit transparency."
+        if not is_byte:
+            return False, is_tagged_alpha, False, f"Band {nb} is {dtype_last}; cannot treat as 8-bit transparency."
+        is_binary, scan_ok = _scan_band_binary(ds, nb)
+        if is_binary:
+            return True, False, True, None
+        if scan_ok:
+            return (
+                True,
+                False,
+                False,
+                f"Band {nb} contains partial transparency (values 1-254); JPEG's 1-bit mask cannot preserve partial alpha.",
+            )
+        return (
+            True,
+            False,
+            False,
+            f"Band {nb} could not be verified as binary (0/255) transparency; refusing lossy 1-bit JPEG mask.",
+        )
 
     # mode == "auto"
     if not is_tagged_alpha:
-        return False, False, None
+        return False, False, False, None
     if not is_byte:
-        return False, True, f"Band {nb} is tagged alpha but is {dtype_last}; treated as data band."
+        return False, True, False, f"Band {nb} is tagged alpha but is {dtype_last}; treated as data band."
 
     if ds.descriptions and len(ds.descriptions) >= nb:
         desc = str(ds.descriptions[nb - 1] or "").strip()
         if any(tok in desc.lower() for tok in _NIR_DESC_TOKENS):
-            return False, True, f"Band {nb} description ('{desc}') indicates data; treated as data band."
+            return False, True, False, f"Band {nb} description ('{desc}') indicates data; treated as data band."
 
     if ds.width * ds.height > _ALPHA_SCAN_MAX_PIXELS:
         return (
             False,
             True,
+            False,
             f"Band {nb} is tagged alpha on a large raster ({ds.width}x{ds.height}); keeping lossless in AUTO mode "
             "to protect potential NIR/non-binary data (set fourth_band='alpha' if it is transparency).",
         )
 
-    try:
-        for _, win in ds.block_windows(nb):
-            arr = ds.read(nb, window=win)
-            if arr.size and bool(np.any((arr != 0) & (arr != 255))):
-                return (
-                    False,
-                    True,
-                    f"Band {nb} is tagged alpha but contains intermediate values (e.g. NIR or soft alpha); "
-                    "treated as data band in AUTO mode (set fourth_band='alpha' to force transparency).",
-                )
-    except Exception:
+    is_binary, scan_ok = _scan_band_binary(ds, nb)
+    if not scan_ok:
         return (
             False,
             True,
+            False,
             f"Band {nb} could not be verified as binary transparency; treated as data band.",
         )
+    if not is_binary:
+        return (
+            False,
+            True,
+            False,
+            f"Band {nb} is tagged alpha but contains intermediate values (e.g. NIR or soft alpha); "
+            "treated as data band in AUTO mode (set fourth_band='alpha' to force transparency).",
+        )
 
-    return True, False, None
+    return True, False, True, None
 
 
 def _real_alpha_last(ds: rasterio.DatasetReader, fourth_band: str = "auto") -> tuple[bool, bool]:
     """Return `(real_alpha, suspicious_alpha_data)` for the last band."""
-    real_alpha, suspicious, _ = _inspect_fourth_band(ds, fourth_band=fourth_band)
+    real_alpha, suspicious, _, _ = _inspect_fourth_band(ds, fourth_band=fourth_band)
     return real_alpha, suspicious
 
 
@@ -785,7 +813,7 @@ def optimize_one_cog(
         dtype_name = expected["dtype"] or "Byte"
         has_ct = _has_colormap(ds)
         nbits = _band_nbits(ds)
-        real_alpha, _, alpha_note = _inspect_fourth_band(ds, fourth_band=fourth_band)
+        real_alpha, _, binary_alpha, alpha_note = _inspect_fourth_band(ds, fourth_band=fourth_band)
 
     notes: list[str] = []
     if alpha_note:
@@ -793,11 +821,15 @@ def optimize_one_cog(
 
     eff_bands = expected["bands"] + (1 if (mask_black and expected["bands"] == 3 and dtype_name == "Byte" and not has_ct) else 0)
     eff_alpha = real_alpha or (eff_bands == 4 and mask_black and expected["bands"] == 3)
+    eff_binary_alpha = (real_alpha and binary_alpha) or (eff_bands == 4 and mask_black and expected["bands"] == 3)
 
     want_codec = str(codec or "AUTO").upper()
     if want_codec == "AUTO":
-        comp = route_codec(dtype_name, eff_bands, has_color_table=has_ct, nbits=nbits, alpha_last=eff_alpha, zstd_ok=True)
-        notes.append(f"Auto-route selected {comp}")
+        comp = route_codec(dtype_name, eff_bands, has_color_table=has_ct, nbits=nbits, alpha_last=eff_binary_alpha, zstd_ok=True)
+        if eff_alpha and not eff_binary_alpha:
+            notes.append(f"Auto-route selected {comp} (lossless) to preserve partial transparency in band 4.")
+        else:
+            notes.append(f"Auto-route selected {comp}")
     else:
         if want_codec not in COMPRESS_NAMES:
             raise OptimizerError(f"Unsupported COG codec: {want_codec}")
@@ -814,6 +846,11 @@ def optimize_one_cog(
         if eff_bands == 4 and not eff_alpha:
             raise OptimizerError(
                 "COG JPEG does not safely store a non-alpha 4th band (such as NIR). Use ZSTD, DEFLATE, or LZW."
+            )
+        if eff_bands == 4 and eff_alpha and not eff_binary_alpha:
+            raise OptimizerError(
+                "JPEG uses a 1-bit transparency mask and cannot preserve partial or unverified non-binary "
+                "alpha values (1-254) in band 4. Use ZSTD, DEFLATE, LZW, or WEBP to keep partial transparency."
             )
     elif comp == "WEBP":
         if dtype_name != "Byte" or has_ct or eff_bands not in (3, 4):
@@ -967,7 +1004,7 @@ def compress_one_geotiff(
         dtype_name = expected["dtype"] or "Byte"
         has_ct = _has_colormap(ds)
         nbits = _band_nbits(ds)
-        real_alpha, _, alpha_note = _inspect_fourth_band(ds, fourth_band=fourth_band)
+        real_alpha, _, binary_alpha, alpha_note = _inspect_fourth_band(ds, fourth_band=fourth_band)
 
     notes: list[str] = []
     if alpha_note:
@@ -975,8 +1012,18 @@ def compress_one_geotiff(
 
     want_codec = str(codec or "DEFLATE").upper()
     if want_codec == "AUTO":
-        comp = route_codec(dtype_name, expected["bands"], has_color_table=has_ct, nbits=nbits, alpha_last=real_alpha, zstd_ok=True)
-        notes.append(f"Auto-route selected {comp}")
+        comp = route_codec(
+            dtype_name,
+            expected["bands"],
+            has_color_table=has_ct,
+            nbits=nbits,
+            alpha_last=(real_alpha and binary_alpha),
+            zstd_ok=True,
+        )
+        if real_alpha and not binary_alpha:
+            notes.append(f"Auto-route selected {comp} (lossless) to preserve partial transparency in band 4.")
+        else:
+            notes.append(f"Auto-route selected {comp}")
     else:
         if want_codec not in COMPRESS_NAMES:
             raise OptimizerError(f"Unsupported compression codec: {want_codec}")
@@ -1011,6 +1058,8 @@ def compress_one_geotiff(
                 "WebP stores band 4 as transparency, but band 4 is not an alpha band (e.g. NIR). "
                 "Use ZSTD, DEFLATE, LZW, or JPEG instead."
             )
+        if expected["bands"] == 4 and real_alpha and not expected["alpha_last"]:
+            co["ALPHA"] = "YES"
         co["WEBP_LEVEL"] = max(1, min(100, int(quality)))
     elif comp == "JPEG":
         if dtype_name != "Byte":
@@ -1023,6 +1072,11 @@ def compress_one_geotiff(
         if expected["bands"] == 3:
             co["PHOTOMETRIC"] = "YCBCR"
         elif expected["bands"] == 4 and real_alpha:
+            if not binary_alpha:
+                raise OptimizerError(
+                    "JPEG uses a 1-bit transparency mask and cannot preserve partial or unverified non-binary "
+                    "alpha values (1-254) in band 4. Use ZSTD, DEFLATE, LZW, or WEBP to keep partial transparency."
+                )
             co["PHOTOMETRIC"] = "YCBCR"
             alpha_to_mask = True
             notes.append("RGBA -> YCbCr JPEG + internal 1-bit transparency mask")
@@ -1041,6 +1095,8 @@ def compress_one_geotiff(
             notes.append(pred_note)
         if expected["bands"] == 4 and not real_alpha:
             co["ALPHA"] = "NO"
+        elif expected["bands"] == 4 and real_alpha and not expected["alpha_last"]:
+            co["ALPHA"] = "YES"
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     out_dir = os.path.dirname(os.path.abspath(out_path))

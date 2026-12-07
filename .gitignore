@@ -15,6 +15,9 @@ _backup/
 _to_delete/
 _notes/
 
+# Downloaded production test rasters (python tools/fetch_test_samples.py)
+test_samples/
+
 # Built QGIS plugin packages (python qgis/build_plugin.py)
 dist/
 

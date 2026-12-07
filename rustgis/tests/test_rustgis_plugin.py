@@ -704,3 +704,112 @@ def test_folder_tools_do_not_overwrite_excluded_files(tmp_path, monkeypatch):
     assert any("1 optimized" in m for m in out_cog_ow["messages"])
     assert existing_cog.read_bytes() == existing_cog_bytes
     assert (cog_dir / "image_COG_2.tif").is_file()
+
+
+def test_explicit_alpha_preserves_partial_transparency_and_blocks_lossy_jpeg(tmp_path, monkeypatch):
+    rng = np.random.default_rng(77)
+    arr = rng.integers(50, 200, size=(4, 64, 64), dtype=np.uint8)
+    arr[3, :20, :] = 0
+    arr[3, 20:40, :] = 128
+    arr[3, 40:, :] = 255
+
+    tagged_soft = tmp_path / "soft_rgba.tif"
+    with rasterio.open(
+        tagged_soft, "w", driver="GTiff", width=64, height=64, count=4, dtype="uint8",
+        crs=CRS.from_epsg(32610), transform=Affine(1.0, 0.0, 500000.0, 0.0, -1.0, 4200000.0),
+    ) as dst:
+        dst.write(arr)
+        dst.colorinterp = (ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha)
+
+    # 1) Tagged partial alpha + fourth_band="alpha":
+    #    AUTO routes lossless ZSTD, WEBP keeps partial alpha, explicit JPEG refuses before writing.
+    cog_auto = rio_engine.optimize_one_cog(
+        str(tagged_soft), str(tmp_path / "soft_auto_COG.tif"), codec="AUTO", fourth_band="alpha", blocksize=256
+    )
+    assert cog_auto["codec"] == "ZSTD"
+    with rasterio.open(cog_auto["output"]) as ds:
+        assert ds.count == 4
+        assert ds.colorinterp[3] == ColorInterp.alpha
+        np.testing.assert_array_equal(ds.read(4), arr[3])
+
+    cog_jpeg_out = tmp_path / "soft_jpeg_COG.tif"
+    with pytest.raises(rio_engine.OptimizerError, match="partial or unverified non-binary alpha"):
+        rio_engine.optimize_one_cog(
+            str(tagged_soft), str(cog_jpeg_out), codec="JPEG", fourth_band="alpha", blocksize=256
+        )
+    assert not cog_jpeg_out.exists()
+
+    cog_webp = rio_engine.optimize_one_cog(
+        str(tagged_soft), str(tmp_path / "soft_webp_COG.tif"), codec="WEBP", fourth_band="alpha", quality=95, blocksize=256
+    )
+    assert cog_webp["codec"] == "WEBP"
+    with rasterio.open(cog_webp["output"]) as ds:
+        assert ds.count == 4
+        assert ds.colorinterp[3] == ColorInterp.alpha
+        a = ds.read(4)
+        assert abs(int(a[30, 30]) - 128) <= 5
+
+    comp_auto = rio_engine.compress_one_geotiff(
+        str(tagged_soft), str(tmp_path / "soft_auto_comp.tif"), codec="AUTO", fourth_band="alpha", blocksize=256
+    )
+    assert comp_auto["codec"] == "ZSTD"
+    with rasterio.open(comp_auto["output"]) as ds:
+        assert ds.count == 4
+        np.testing.assert_array_equal(ds.read(4), arr[3])
+
+    comp_jpeg_out = tmp_path / "soft_jpeg_comp.tif"
+    with pytest.raises(rio_engine.OptimizerError, match="partial or unverified non-binary alpha"):
+        rio_engine.compress_one_geotiff(
+            str(tagged_soft), str(comp_jpeg_out), codec="JPEG", fourth_band="alpha", blocksize=256
+        )
+    assert not comp_jpeg_out.exists()
+
+    # 2) Untagged 4-band Byte raster with partial alpha + fourth_band="alpha" tags alpha and preserves 128
+    untagged_soft = tmp_path / "untagged_soft.tif"
+    with rasterio.Env(GDAL_PAM_ENABLED="NO"):
+        with rasterio.open(
+            untagged_soft, "w", driver="GTiff", width=64, height=64, count=4, dtype="uint8",
+            crs=CRS.from_epsg(32610), transform=Affine(1.0, 0.0, 500000.0, 0.0, -1.0, 4200000.0),
+            ALPHA="NO",
+        ) as dst:
+            dst.write(arr)
+
+    untag_cog = rio_engine.optimize_one_cog(
+        str(untagged_soft), str(tmp_path / "untag_auto_COG.tif"), codec="AUTO", fourth_band="alpha", blocksize=256
+    )
+    assert untag_cog["codec"] == "ZSTD"
+    with rasterio.open(untag_cog["output"]) as ds:
+        assert ds.colorinterp[3] == ColorInterp.alpha
+        np.testing.assert_array_equal(ds.read(4), arr[3])
+
+    untag_comp = rio_engine.compress_one_geotiff(
+        str(untagged_soft), str(tmp_path / "untag_auto_comp.tif"), codec="AUTO", fourth_band="alpha", blocksize=256
+    )
+    assert untag_comp["codec"] == "ZSTD"
+    with rasterio.open(untag_comp["output"]) as ds:
+        assert ds.colorinterp[3] == ColorInterp.alpha
+        np.testing.assert_array_equal(ds.read(4), arr[3])
+
+    untag_webp = rio_engine.compress_one_geotiff(
+        str(untagged_soft), str(tmp_path / "untag_webp_comp.tif"), codec="WEBP", fourth_band="alpha", quality=95, blocksize=256
+    )
+    assert untag_webp["codec"] == "WEBP"
+    with rasterio.open(untag_webp["output"]) as ds:
+        assert ds.colorinterp[3] == ColorInterp.alpha
+        assert abs(int(ds.read(4)[30, 30]) - 128) <= 5
+
+    # 3) Fail-safe scan error in explicit fourth_band="alpha": route AUTO to ZSTD and refuse JPEG before writing
+    bin_rgba = _make_rgba(tmp_path / "bin_rgba.tif", size=64, fake_nir=False)
+    monkeypatch.setattr(rio_engine, "_scan_band_binary", lambda _ds, _band: (False, False))
+
+    fail_auto = rio_engine.optimize_one_cog(
+        str(bin_rgba), str(tmp_path / "fail_auto_COG.tif"), codec="AUTO", fourth_band="alpha", blocksize=256
+    )
+    assert fail_auto["codec"] == "ZSTD"
+
+    fail_jpeg_out = tmp_path / "fail_jpeg_COG.tif"
+    with pytest.raises(rio_engine.OptimizerError, match="partial or unverified non-binary alpha"):
+        rio_engine.optimize_one_cog(
+            str(bin_rgba), str(fail_jpeg_out), codec="JPEG", fourth_band="alpha", blocksize=256
+        )
+    assert not fail_jpeg_out.exists()

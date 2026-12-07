@@ -3,6 +3,14 @@
 All notable changes to Raster Optimizer and its QGIS plugin. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 1.0.2 — 2026-12-07
+
+### RustGIS plugin
+- **Preserve partial alpha in explicit `fourth_band="alpha"` mode:** `_inspect_fourth_band` now verifies whether an explicit 8-bit 4th alpha band is strictly binary `{0, 255}` (`_scan_band_binary`). Non-binary/partial transparency (values `1–254`) or unreadable masks are kept lossless (`ZSTD` in `AUTO` codec mode) or allowed with `WEBP`/`DEFLATE`/`ZSTD`/`LZW`, and explicit `JPEG` raises an error before writing instead of silently flattening partial alpha to a 1-bit internal mask.
+
+### Developer tools
+- **URL-referenced production test samples:** Added `tools/sample_rasters.json`, `tools/fetch_test_samples.py` (`--tier standard|ultra|all`, `--only`, SHA-256 verification), and `.gitignore` entry for `test_samples/` so open-source and public-domain high-resolution GeoTIFFs are fetched on demand without storing rasters in Git.
+
 ## 1.0.1 — 2026-12-07
 
 ### Shared engine, desktop app, CLI & QGIS plugin
