@@ -613,6 +613,15 @@ def _band_stats(path, approx=True):
     return dict(path=path, approx=bool(approx), total_bands=nb, bands=bands)
 
 
+def thumb_should_use_mask(alpha, has_palette, mask_flags, has_nodata, gmf_all_valid=1, gmf_per_dataset=2, gmf_nodata=8):
+    """Return True when quick-look preview generation should append an alpha/mask band."""
+    if alpha or has_palette:
+        return False
+    if mask_flags is not None:
+        return False if (mask_flags & gmf_all_valid) else bool(mask_flags & (gmf_per_dataset | gmf_nodata))
+    return bool(has_nodata)
+
+
 def make_thumb(path, size=640, force=False):
     """See _make_thumb; statistics are not saved into the file's .aux.xml."""
     with _KeepAuxXml(path):
@@ -655,16 +664,25 @@ def _make_thumb(path, size=640, force=False):
     alpha = interp.index(gdal.GCI_AlphaBand) + 1 if gdal.GCI_AlphaBand in interp else None
     color = [i for i in range(1, nb + 1) if i != alpha]
     bands = color[:3] if len(color) >= 3 else color[:1]
+    has_palette = (len(bands) == 1 and ds.GetRasterBand(bands[0]).GetColorTable() is not None)
     scale, use_mask = [], False
     for i in bands:
         b = ds.GetRasterBand(i)
         if b.DataType == gdal.GDT_Byte:
             scale.append([0, 255, 0, 255])
-            continue
-        mn, mx, mean, sd = b.ComputeStatistics(True)
-        lo, hi = max(mn, mean - 2.5 * sd), min(mx, mean + 2.5 * sd)
-        scale.append([lo, hi if hi > lo else lo + 1, 0, 255])
-        if b.GetNoDataValue() is not None and not alpha:
+        else:
+            mn, mx, mean, sd = b.ComputeStatistics(True)
+            lo, hi = max(mn, mean - 2.5 * sd), min(mx, mean + 2.5 * sd)
+            scale.append([lo, hi if hi > lo else lo + 1, 0, 255])
+        if thumb_should_use_mask(
+            alpha,
+            has_palette,
+            b.GetMaskFlags(),
+            b.GetNoDataValue() is not None,
+            gdal.GMF_ALL_VALID,
+            gdal.GMF_PER_DATASET,
+            gdal.GMF_NODATA,
+        ):
             use_mask = True
     band_args = [str(i) for i in bands]
     if alpha or use_mask:

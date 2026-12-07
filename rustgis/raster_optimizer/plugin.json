@@ -1,7 +1,7 @@
 {
   "id": "raster-optimizer",
   "name": "Raster Optimizer",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Create Cloud Optimized GeoTIFFs (COGs), compress GeoTIFFs with Auto-route and exact codec/predictor controls, inspect COG structure, and benchmark codecs.",
   "author": "Mustafa Mohammedain",
   "homepage": "https://github.com/MustafaMohammedain/raster_optimizer",

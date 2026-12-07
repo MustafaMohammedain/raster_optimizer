@@ -114,6 +114,13 @@ class TestPlanningAndRouting(unittest.TestCase):
         self.assertIsNone(inspector.out_of_range_nodata_note([{"band": 1, "dtype": "Float32", "nodata": -9999.0}]))
         self.assertIsNone(inspector.out_of_range_nodata_note([{"band": 1, "dtype": "Byte", "nodata": None}]))
 
+    def test_thumb_should_use_mask(self):
+        self.assertTrue(inspector.thumb_should_use_mask(None, False, 2, False))   # Byte + GMF_PER_DATASET
+        self.assertFalse(inspector.thumb_should_use_mask(None, False, 1, False))  # Byte + GMF_ALL_VALID
+        self.assertFalse(inspector.thumb_should_use_mask(4, False, 2, True))      # explicit alpha band
+        self.assertFalse(inspector.thumb_should_use_mask(None, True, 2, True))    # indexed palette
+        self.assertTrue(inspector.thumb_should_use_mask(None, False, 8, True))    # Float DEM + GMF_NODATA
+
     def test_plan_outputs_protects_symlinks_and_excluded_files(self):
         with tempfile.TemporaryDirectory() as td:
             img = os.path.join(td, "image.tif")

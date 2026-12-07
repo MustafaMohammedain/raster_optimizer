@@ -18,7 +18,7 @@ Optional flags:
 
 ```bash
 # Verify the git tag matches plugin.json version
-python rustgis/build_plugin.py --tag v1.0.2
+python rustgis/build_plugin.py --tag v1.0.3
 
 # Also fetch and run opengeos/rustgis-plugins scripts/build.py checks online
 python rustgis/build_plugin.py --registry-check
@@ -40,7 +40,7 @@ python -m pytest -v rustgis/tests/test_rustgis_plugin.py
 ### Live Test in RustGIS Desktop
 1. Open RustGIS Desktop → **Plugins › Plugin Manager › Settings**:
    - For live-reloading development: click **Add Plugin Folder…** and select `rustgis/raster_optimizer/`.
-   - Or to test the exact release archive: click **Install From File…** and choose `dist/raster-optimizer-1.0.2.rgplugin`.
+   - Or to test the exact release archive: click **Install From File…** and choose `dist/raster-optimizer-1.0.3.rgplugin`.
 2. Click **Prepare** if shown (downloads Python 3.12 + `rasterio`/`numpy` once via `uv`).
 3. Open a local GeoTIFF on the map and try the **Raster Optimizer** ribbon tab:
    - **Map Layers:** `Optimize Active (COG)`, `Compress Active`, `Inspect & COG Check`, `Codec Advisor`, `Load Last Output`.
@@ -48,7 +48,7 @@ python -m pytest -v rustgis/tests/test_rustgis_plugin.py
 
 ### Headless Smoke Test (`rustgis-cli`)
 ```bash
-rustgis-cli plugins install dist/raster-optimizer-1.0.2.rgplugin
+rustgis-cli plugins install dist/raster-optimizer-1.0.3.rgplugin
 rustgis-cli run --sample --cmd info.commands --cmd plugin:raster-optimizer/inspect-active-raster
 rustgis-cli plugins uninstall raster-optimizer
 ```

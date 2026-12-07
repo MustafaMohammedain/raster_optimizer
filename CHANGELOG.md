@@ -3,6 +3,21 @@
 All notable changes to Raster Optimizer and its QGIS plugin. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 1.0.3 — 2026-12-07
+
+### Desktop app
+- **Out-of-range integer `NoData` warning:** `rasteropt.inspector` now flags integer bands whose declared `NoData` falls outside the data type's representable range (e.g., `NoData: -10000` on 8-bit `Byte` rasters) instead of reporting `"No structural issues detected"`.
+- **Concise Pixel Size display:** Abbreviates common CRS units (`metre` → `m`, `degree` → `°`, etc.) and renders square pixels cleanly as a single value (e.g., `0.00312 m`) while preserving full `X × Y unit` on hover.
+- **Masked `Byte` preview transparency:** `_make_thumb()` now honors internal/external per-dataset masks (`-b mask`) on `Byte` rasters (skipping only palette/alpha bands) so masked corners render transparent instead of solid black.
+
+### RustGIS plugin
+- **Byte-level TIFF IFD/`TileOffsets` COG check:** `rio_engine.inspect_raster()` now inspects TIFF IFD offsets and `TileOffsets` (tag `324`) so valid legacy COGs missing GDAL's optional `LAYOUT=COG` ghost header are recognized as `Legacy COG` (`is_cog=True`) while catching unpacked IFDs, post-main overviews, and `KNOWN_INCOMPATIBLE_EDITION=YES`.
+- **Tag `42113` `NoData` health warning:** Recovers out-of-range `GDAL_NODATA` values from TIFF tag `42113` when `rasterio` omits them and surfaces an integer range warning.
+- **Plain-text dialog reports:** Replaced raw Markdown (`###`, `**`, backticks, pipe tables) in `main.py` command `report` outputs with clean aligned plain text suited for RustGIS's monospace output panel.
+
+### Documentation & samples
+- **Whole-raster gigabyte visual examples:** Added full-raster multi-gigabyte benchmarks (`1.10 GP` 1 cm drone orthophoto, `16.83 GP` CONUS NLCD 2021 land cover, `100.2 MP` Colorado 1 m LiDAR DEM) to `README.md`, and clarified legacy-COG labels in `tools/sample_rasters.json`.
+
 ## 1.0.2 — 2026-12-07
 
 ### RustGIS plugin
