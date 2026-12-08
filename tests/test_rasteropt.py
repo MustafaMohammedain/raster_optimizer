@@ -115,6 +115,12 @@ class TestPureLogic(unittest.TestCase):
         dynamic = set(re.findall(r"id=\\?[\"']([A-Za-z0-9_-]+)", js))
         missing = js_ids - html_ids - dynamic
         self.assertEqual(missing, set(), "JS references missing HTML ids: {}".format(missing))
+        for req_id in ("btnCompLerc", "btnCompLercDeflate", "btnCompLercZstd", "f_max_z_error"):
+            self.assertIn(req_id, html_ids)
+        self.assertIn("r.apply.max_z_error", js)
+        for codec in ("LERC", "LERC_DEFLATE", "LERC_ZSTD"):
+            self.assertIn(codec, ro_app.MODES["cog"]["compressions"])
+            self.assertIn(codec, ro_app.MODES["compress"]["compressions"])
 
     def test_index_loads_every_script_part_in_order(self):
         # The script is in parts, web/js/NN-name.js; index.html must load all of them, in name order
@@ -301,6 +307,41 @@ print('CREATED_OK')
         rc, log, rows = self._worker(dict(mode="compress", input_files=[self.rgb], output_folder=os.path.join(self.tmp, "webp"),
                                           compression="WEBP", jpeg_quality=85))
         self.assertEqual(rows[0]["status"], "OK", log)
+
+    def test_cog_and_compress_lerc_if_available(self):
+        info = self.eng["info"]
+        if not info.get("lerc"):
+            self.skipTest("GDAL without LERC")
+        cog_codec = "LERC_ZSTD" if info.get("cog_lerc_zstd", info.get("zstd")) else "LERC"
+        if info.get("cog") and info.get("cog_lerc", info.get("lerc")):
+            out_cog = os.path.join(self.tmp, "lerc_cog")
+            rc, log, rows = self._worker(dict(
+                mode="cog", input_files=[self.dem], output_folder=out_cog,
+                compression=cog_codec, max_z_error=0.01, blocksize=256, overviews=True,
+            ))
+            self.assertEqual(rc, 0, log)
+            self.assertEqual(rows[0]["status"], "OK", log)
+            rc_i, log_i, _ = self._worker({"paths": [rows[0]["output"]]}, "--inspect")
+            self.assertEqual(rc_i, 0, log_i)
+            rep = json.loads(log_i.split("@@INSPECT@@", 1)[1].splitlines()[0])[0]
+            self.assertEqual(rep["compression"], cog_codec, rep)
+            self.assertTrue(rep["cog"]["valid"], rep["checks"])
+            self.assertEqual(str(rep.get("max_z_error")), "0.01", rep)
+
+        comp_codec = "LERC_DEFLATE" if info.get("lerc_deflate", info.get("lerc")) else "LERC"
+        out_gt = os.path.join(self.tmp, "lerc_gtiff")
+        rc2, log2, rows2 = self._worker(dict(
+            mode="compress", input_files=[self.dem], output_folder=out_gt,
+            compression=comp_codec, max_z_error=0.0, zlevel=6, overviews=True,
+        ))
+        self.assertEqual(rc2, 0, log2)
+        self.assertEqual(rows2[0]["status"], "OK", log2)
+        self.assertIn("MAX_Z_ERROR=0", rows2[0]["options"])
+        rc_i2, log_i2, _ = self._worker({"paths": [rows2[0]["output"]]}, "--inspect")
+        self.assertEqual(rc_i2, 0, log_i2)
+        rep2 = json.loads(log_i2.split("@@INSPECT@@", 1)[1].splitlines()[0])[0]
+        self.assertEqual(rep2["compression"], comp_codec, rep2)
+        self.assertIn(rep2.get("max_z_error"), (None, "0"), rep2)
 
     def test_bench_trial(self):
         rc, log, rows = self._worker(dict(mode="bench", bench="trial", path=self.rgb, sample=1024, spread=True))

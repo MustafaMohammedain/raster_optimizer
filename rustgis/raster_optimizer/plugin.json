@@ -1,8 +1,8 @@
 {
   "id": "raster-optimizer",
   "name": "Raster Optimizer",
-  "version": "1.0.3",
-  "description": "Create Cloud Optimized GeoTIFFs (COGs), compress GeoTIFFs with Auto-route and exact codec/predictor controls, inspect COG structure, and benchmark codecs.",
+  "version": "1.0.6",
+  "description": "Create Cloud Optimized GeoTIFFs (COGs), compress GeoTIFFs with Auto-route, LERC/LERC_ZSTD, and exact codec/predictor controls, inspect COG structure, and benchmark codecs.",
   "author": "Mustafa Mohammedain",
   "homepage": "https://github.com/MustafaMohammedain/raster_optimizer",
   "license": "MIT",
@@ -33,10 +33,17 @@
         {
           "name": "codec",
           "label": "Codec",
-          "help": "AUTO picks JPEG for 8-bit RGB/RGBA, ZSTD+floating-point predictor for DEMs, DEFLATE for palette/1-bit, and lossless ZSTD for everything else (including RGB+NIR).",
+          "help": "AUTO picks JPEG for 8-bit RGB/RGBA, ZSTD+floating-point predictor for DEMs, DEFLATE for palette/1-bit, and lossless ZSTD for everything else (including RGB+NIR). LERC / LERC_DEFLATE / LERC_ZSTD support lossless (max_z_error=0) or error-bounded DEM compression.",
           "kind": "choice",
-          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD"],
           "default": "AUTO"
+        },
+        {
+          "name": "max_z_error",
+          "label": "LERC max error per pixel (0 = lossless)",
+          "help": "Used by LERC, LERC_DEFLATE, and LERC_ZSTD (e.g. 0 = lossless, 0.01 = 1 cm for metric DEMs).",
+          "kind": "number",
+          "default": 0
         },
         {
           "name": "fourth_band",
@@ -48,7 +55,7 @@
         },
         {
           "name": "effort",
-          "label": "Compression effort (DEFLATE, ZSTD)",
+          "label": "Compression effort (DEFLATE, ZSTD, LERC_DEFLATE, LERC_ZSTD)",
           "kind": "choice",
           "choices": ["fast", "balanced", "max"],
           "default": "balanced"
@@ -140,8 +147,15 @@
           "name": "codec",
           "label": "Codec",
           "kind": "choice",
-          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD"],
           "default": "AUTO"
+        },
+        {
+          "name": "max_z_error",
+          "label": "LERC max error per pixel (0 = lossless)",
+          "help": "Used by LERC, LERC_DEFLATE, and LERC_ZSTD (e.g. 0 = lossless, 0.01 = 1 cm for metric DEMs).",
+          "kind": "number",
+          "default": 0
         },
         {
           "name": "fourth_band",
@@ -153,7 +167,7 @@
         },
         {
           "name": "effort",
-          "label": "Compression effort (DEFLATE, ZSTD)",
+          "label": "Compression effort (DEFLATE, ZSTD, LERC_DEFLATE, LERC_ZSTD)",
           "kind": "choice",
           "choices": ["fast", "balanced", "max"],
           "default": "balanced"
@@ -220,7 +234,7 @@
     {
       "id": "compress-geotiff",
       "name": "Compress GeoTIFF",
-      "summary": "Write a smaller, verified GeoTIFF with lossless (DEFLATE, ZSTD, LZW) or lossy (JPEG, WebP) compression, exact levels, predictor, optional tiling/overviews, and size guard.",
+      "summary": "Write a smaller, verified GeoTIFF with lossless (DEFLATE, ZSTD, LZW), LERC (LERC, LERC_DEFLATE, LERC_ZSTD), or lossy (JPEG, WebP) compression, exact levels, predictor, optional tiling/overviews, and size guard.",
       "toolbox": "Raster Optimizer",
       "params": [
         {
@@ -235,8 +249,15 @@
           "name": "codec",
           "label": "Codec",
           "kind": "choice",
-          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD"],
           "default": "AUTO"
+        },
+        {
+          "name": "max_z_error",
+          "label": "LERC max error per pixel (0 = lossless)",
+          "help": "Used by LERC, LERC_DEFLATE, and LERC_ZSTD (e.g. 0 = lossless, 0.01 = 1 cm for metric DEMs).",
+          "kind": "number",
+          "default": 0
         },
         {
           "name": "fourth_band",
@@ -248,13 +269,13 @@
         },
         {
           "name": "zlevel",
-          "label": "DEFLATE level (1-9)",
+          "label": "DEFLATE level (1-9; DEFLATE / LERC_DEFLATE)",
           "kind": "number",
           "default": 6
         },
         {
           "name": "zstd_level",
-          "label": "ZSTD level (1-22)",
+          "label": "ZSTD level (1-22; ZSTD / LERC_ZSTD)",
           "kind": "number",
           "default": 9
         },
@@ -352,8 +373,15 @@
           "name": "codec",
           "label": "Codec",
           "kind": "choice",
-          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD"],
           "default": "AUTO"
+        },
+        {
+          "name": "max_z_error",
+          "label": "LERC max error per pixel (0 = lossless)",
+          "help": "Used by LERC, LERC_DEFLATE, and LERC_ZSTD (e.g. 0 = lossless, 0.01 = 1 cm for metric DEMs).",
+          "kind": "number",
+          "default": 0
         },
         {
           "name": "fourth_band",
@@ -365,13 +393,13 @@
         },
         {
           "name": "zlevel",
-          "label": "DEFLATE level (1-9)",
+          "label": "DEFLATE level (1-9; DEFLATE / LERC_DEFLATE)",
           "kind": "number",
           "default": 6
         },
         {
           "name": "zstd_level",
-          "label": "ZSTD level (1-22)",
+          "label": "ZSTD level (1-22; ZSTD / LERC_ZSTD)",
           "kind": "number",
           "default": 9
         },
@@ -476,7 +504,7 @@
       "label": "Optimize\nActive (COG)",
       "help": "Convert an open RustGIS raster layer to a verified Cloud Optimized GeoTIFF (to a temporary file by default) and add it to the map.",
       "icon": "buffer",
-      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"fourth_band\"?: \"string\", \"effort\"?: \"string\", \"quality\"?: \"number\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"resampling\"?: \"string\", \"mask_black\"?: \"bool\", \"pixel_size\"?: \"number\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
+      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"max_z_error\"?: \"number\", \"fourth_band\"?: \"string\", \"effort\"?: \"string\", \"quality\"?: \"number\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"resampling\"?: \"string\", \"mask_black\"?: \"bool\", \"pixel_size\"?: \"number\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
       "form": [
         {
           "name": "layer",
@@ -488,8 +516,15 @@
           "name": "codec",
           "label": "Codec",
           "kind": "choice",
-          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD"],
           "default": "AUTO"
+        },
+        {
+          "name": "max_z_error",
+          "label": "LERC max error per pixel (0 = lossless)",
+          "help": "Used by LERC, LERC_DEFLATE, and LERC_ZSTD (e.g. 0 = lossless, 0.01 = 1 cm for metric DEMs).",
+          "kind": "number",
+          "default": 0
         },
         {
           "name": "fourth_band",
@@ -501,7 +536,7 @@
         },
         {
           "name": "effort",
-          "label": "Compression effort (DEFLATE, ZSTD)",
+          "label": "Compression effort (DEFLATE, ZSTD, LERC_DEFLATE, LERC_ZSTD)",
           "kind": "choice",
           "choices": ["fast", "balanced", "max"],
           "default": "balanced"
@@ -577,7 +612,7 @@
       "label": "Compress\nActive",
       "help": "Compress an open RustGIS raster layer to a smaller GeoTIFF with exact codec/predictor settings and optional size guard.",
       "icon": "bookmark",
-      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"fourth_band\"?: \"string\", \"zlevel\"?: \"number\", \"zstd_level\"?: \"number\", \"quality\"?: \"number\", \"predictor\"?: \"string\", \"tiled\"?: \"bool\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"keep_smaller\"?: \"bool\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
+      "params": "{\"layer\"?: \"string\", \"codec\"?: \"string\", \"max_z_error\"?: \"number\", \"fourth_band\"?: \"string\", \"zlevel\"?: \"number\", \"zstd_level\"?: \"number\", \"quality\"?: \"number\", \"predictor\"?: \"string\", \"tiled\"?: \"bool\", \"blocksize\"?: \"string\", \"overviews\"?: \"bool\", \"keep_smaller\"?: \"bool\", \"save_to_temp\"?: \"bool\", \"out_dir\"?: \"string\", \"suffix\"?: \"string\", \"add_to_map\"?: \"bool\"}",
       "form": [
         {
           "name": "layer",
@@ -589,8 +624,15 @@
           "name": "codec",
           "label": "Codec",
           "kind": "choice",
-          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"],
+          "choices": ["AUTO", "DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD"],
           "default": "AUTO"
+        },
+        {
+          "name": "max_z_error",
+          "label": "LERC max error per pixel (0 = lossless)",
+          "help": "Used by LERC, LERC_DEFLATE, and LERC_ZSTD (e.g. 0 = lossless, 0.01 = 1 cm for metric DEMs).",
+          "kind": "number",
+          "default": 0
         },
         {
           "name": "fourth_band",
@@ -602,13 +644,13 @@
         },
         {
           "name": "zlevel",
-          "label": "DEFLATE level (1-9)",
+          "label": "DEFLATE level (1-9; DEFLATE / LERC_DEFLATE)",
           "kind": "number",
           "default": 6
         },
         {
           "name": "zstd_level",
-          "label": "ZSTD level (1-22)",
+          "label": "ZSTD level (1-22; ZSTD / LERC_ZSTD)",
           "kind": "number",
           "default": 9
         },

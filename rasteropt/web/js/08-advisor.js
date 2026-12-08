@@ -44,6 +44,10 @@ async function runBench() {
 function applyTrialRow(r, targetView) {
   if (!r.apply) return;
   const isCog = targetView === 'optimize';
+  if (LERC.has(r.apply.compression) && !lercSupported(r.apply.compression, isCog, S.engine)) {
+    toast(`${codecLabel(r.apply.compression)} is not supported by the selected GDAL build.`, 'err');
+    return;
+  }
   S.form.auto_route = false;
   S.form.mode = isCog ? 'cog' : 'compress';
   S.form.compression = r.apply.compression;
@@ -51,6 +55,7 @@ function applyTrialRow(r, targetView) {
   if (r.apply.effort) S.form.effort = r.apply.effort;
   if (r.apply.zlevel != null) S.form.zlevel = r.apply.zlevel;
   if (r.apply.zstd_level != null) S.form.zstd_level = r.apply.zstd_level;
+  if (r.apply.max_z_error != null) S.form.max_z_error = r.apply.max_z_error;
   markDryRunStale();
   setView(targetView);
   syncFormToDom();

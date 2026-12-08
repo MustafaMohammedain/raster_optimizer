@@ -1,12 +1,12 @@
 # Raster Optimizer for QGIS
 
-**Version 1.0.0.** The plugin brings the two batch tools of the Raster Optimizer desktop app into
+**Version 1.0.6.** The plugin brings the two batch tools of the Raster Optimizer desktop app into
 QGIS, running the same engine:
 
 | Tool | What it writes |
 |---|---|
-| **Optimize (COG)** | A Cloud Optimized GeoTIFF for each raster: tiled, with overviews, and laid out so that a reader can fetch only the parts it needs. COGs draw quickly at any zoom and stream from cloud storage |
-| **Compress (GeoTIFF)** | A smaller GeoTIFF for each raster, lossless (DEFLATE, ZSTD, LZW) or lossy (JPEG, WebP), with exact DEFLATE and ZSTD levels, quality and TIFF predictor. Tiling and overviews are optional |
+| **Optimize (COG)** | A Cloud Optimized GeoTIFF for each raster: tiled, with overviews, and laid out so that a reader can fetch only the parts it needs. Supports DEFLATE, ZSTD, LZW, JPEG, WebP and LERC / LERC_DEFLATE / LERC_ZSTD (`LERC max error per pixel`). COGs draw quickly at any zoom and stream from cloud storage |
+| **Compress (GeoTIFF)** | A smaller GeoTIFF for each raster, lossless (DEFLATE, ZSTD, LZW), LERC / LERC_DEFLATE / LERC_ZSTD (`LERC max error per pixel`), or lossy (JPEG, WebP), with exact DEFLATE and ZSTD levels, quality and TIFF predictor. Tiling and overviews are optional |
 
 ## Where to find the tools
 
@@ -49,7 +49,7 @@ Nothing to install besides the plugin. It uses only what QGIS already has:
 - **QGIS 3.34 or later, including QGIS 4**, with its Processing plugin (a core plugin, on by default);
 - **GDAL and its Python bindings** (`osgeo.gdal`, `ogr`, `osr`), which come with QGIS; QGIS's own GDAL
   tools in Processing use the same bindings. Optimize needs GDAL's COG driver (GDAL 3.1 or later), and
-  ZSTD and WebP are offered when that GDAL build has them;
+  ZSTD, WebP and LERC are offered when that GDAL build has them;
 - **the Python standard library.**
 
 The engine is copied into the plugin zip when it is built, so the desktop app does not need to be
@@ -60,7 +60,7 @@ the free memory (for its log and planning); without it, it asks the operating sy
 
 1. Build the zip (see below), or take it from a release on GitHub.
 2. In QGIS: **Plugins › Manage and Install Plugins › Install from ZIP**, choose
-   `raster_optimizer-1.0.0.zip`, then **Install Plugin**.
+   `raster_optimizer-1.0.6.zip`, then **Install Plugin**.
 
 ## How it behaves inside QGIS
 
@@ -129,7 +129,6 @@ QT_QPA_PLATFORM=offscreen python qgis/tests/test_plugin_in_qgis.py <folder>
 
 ## Before publishing on plugins.qgis.org
 
-- Fill in `email` in `metadata.txt` (the repository needs it).
 - Test on Windows with QGIS 3.44 LTR and QGIS 4.
 - Upload the zip. The repository scans every upload with Bandit and detect-secrets (a finding of
   any severity blocks the version) and runs a Qt 6 check. On the 1.0.0 zip, Bandit and

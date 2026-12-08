@@ -261,7 +261,7 @@ function renderInspectDetail() {
           <dt>Native Extent</dt><dd class="mono">${esc(extTxt)}</dd>
           <dt>WGS84 Extent</dt><dd class="mono">${esc(wgsTxt)}</dd>
           <dt>Ground Area</dt><dd>${fmtArea(inf.area_sqkm)}</dd>
-          <dt>Compression</dt><dd>${esc(inf.compression || 'Uncompressed')}${inf.predictor ? `, predictor ${esc(inf.predictor)}` : ''}${inf.quality ? `, quality ${esc(inf.quality)}` : ''}</dd>
+          <dt>Compression</dt><dd>${esc(inf.compression || 'Uncompressed')}${inf.predictor ? `, predictor ${esc(inf.predictor)}` : ''}${inf.quality ? `, quality ${esc(inf.quality)}` : ''}${inf.max_z_error != null && inf.max_z_error !== '' ? `, max error ${esc(inf.max_z_error)}${Number(inf.max_z_error) === 0 ? ' (lossless)' : ''}` : ''}</dd>
           <dt>Layout &amp; Tiles</dt><dd>${inf.tiled ? `Tiled (${esc(inf.block)})` : `Stripped (${esc(inf.block)})`}${inf.tile_count ? `, ${inf.tile_count.toLocaleString()} blocks` : ''}${inf.interleave ? `, ${esc(inf.interleave)} interleave` : ''}</dd>
           <dt>Photometric / Mask</dt><dd>${esc(inf.photometric || 'Default')}, ${esc(inf.mask || '—')}</dd>
           <dt>Pixel Alignment</dt><dd>${esc(inf.area_or_point || 'Not declared (Area default)')}</dd>

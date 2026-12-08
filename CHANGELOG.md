@@ -3,6 +3,17 @@
 All notable changes to Raster Optimizer and its QGIS plugin. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 1.0.6 — 2026-12-08
+
+### Desktop app
+- **LERC / LERC_DEFLATE / LERC_ZSTD in the interface:** added LERC, LERC+DEFLATE, and LERC+ZSTD to the Codec selector in both *Optimize (COG)* and *Compress (GeoTIFF)*, together with a **LERC max error** control (`0` = lossless, quick chips `0`, `0.001`, `0.01`, `0.1`), per-build capability probing (`lerc_deflate`, `lerc_zstd`, `cog_lerc*`), GDAL options preview, pre-flight checks, and Inspect/HTML report display. Clicking **Optimize** or **Compress** on a LERC row in the Codec Advisor now applies both the codec and its `max_z_error`.
+
+### RustGIS plugin
+- **LERC / LERC_DEFLATE / LERC_ZSTD support:** added all three LERC codecs and a `max_z_error` parameter across all Optimize (COG) and Compress (GeoTIFF) tools and active-layer commands, with matching overview compression (`OVERVIEW_COMPRESS` + `MAX_Z_ERROR_OVERVIEW` / `COMPRESS_OVERVIEW`), LERC inspection formatting/health notes, and version bump to `1.0.6`.
+
+### QGIS plugin & documentation
+- **Version & documentation sync:** bumped version to `1.0.6` across the Desktop app, QGIS plugin, and RustGIS plugin; updated `README.md`, `docs/cli.md`, `docs/user-guide.md`, `docs/roadmap.md`, `qgis/README.md`, `qgis/raster_optimizer/metadata.txt`, and `rustgis/` docs to reflect full LERC support.
+
 ## 1.0.5 — 2026-12-08
 
 ### QGIS plugin

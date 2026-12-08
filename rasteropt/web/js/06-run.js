@@ -32,6 +32,9 @@ function runChecks() {
   } else if (f.mode === 'cog' && f.clip_enabled && !(f.clip_path || '').trim()) {
     blocker = 'Select a clip polygon file';
     hints.push({ cls: 'warn', msg: 'Select a vector file for Clip mask.' });
+  } else if (!f.auto_route && LERC.has(f.compression) && f.max_z_error !== '' && (!isFinite(Number(f.max_z_error)) || Number(f.max_z_error) < 0)) {
+    blocker = 'Enter a non-negative LERC max error';
+    hints.push({ cls: 'warn', msg: 'LERC max error must be 0 (lossless) or greater.' });
   }
   return { blocker, hints };
 }
@@ -244,7 +247,7 @@ function buildAuditReportHtml() {
     <div class="card-h"><span>Applied Processing Profile</span></div>
     <div class="card-b kv">
       <div><span>Pipeline</span><b>${esc(modeLbl)}</b></div>
-      <div><span>Compression</span><b>${cfg.auto_route ? 'Auto-route by data type' : esc(cfg.compression)}</b></div>
+      <div><span>Compression</span><b>${cfg.auto_route ? 'Auto-route by data type' : esc(cfg.compression) + (LERC.has(cfg.compression) ? ` (MAX_Z_ERROR=${esc(cfg.max_z_error ?? 0)})` : '')}</b></div>
       <div><span>Tiling &amp; Block Size</span><b>${(cfg.mode === 'cog' || cfg.tiled) ? `${cfg.blocksize} × ${cfg.blocksize} px` : 'Stripped'}</b></div>
       <div><span>Overview Pyramids</span><b>${cfg.overviews ? `Yes (${esc(cfg.resampling)})` : 'None'}</b></div>
       <div><span>Transforms</span><b>${cfg.mode === 'cog' ? ([cfg.pixel_size_enabled && `Pixel ${cfg.pixel_size}`, cfg.clip_enabled && `Clip (${baseName(cfg.clip_path)})`, cfg.mask_black && 'Mask (0,0,0)'].filter(Boolean).join(' · ') || 'None') : 'N/A'}</b></div>

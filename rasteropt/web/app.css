@@ -272,6 +272,11 @@ input[type="number"]::-webkit-inner-spin-button,input[type="number"]::-webkit-ou
 .seg button.on::after{content:"";position:absolute;left:28%;right:28%;bottom:3px;height:3px;border-radius:3px;background:var(--mark)}
 .seg button.on b{font-weight:650}
 .seg button:disabled{opacity:.4;cursor:not-allowed}
+.seg.codec-seg{grid-auto-flow:row;grid-template-columns:repeat(15,minmax(0,1fr))}
+.seg.codec-seg button{padding:4px 4px}
+.seg.codec-seg button:nth-child(-n+5){grid-column:span 3}
+.seg.codec-seg button:nth-child(n+6){grid-column:span 5}
+.seg.codec-seg button b{font-size:var(--fs-1)}
 
 .slider-top{display:flex;align-items:center;gap:6px}
 .slider-top .plbl{margin-right:auto}

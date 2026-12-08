@@ -329,6 +329,25 @@ class TestServerAndWebContract(unittest.TestCase):
         self.assertIn("addPaths(queued, { restore: true", js)
         self.assertIn("['done', 'partial'].includes(S.job.state)", js)   # never after Cancel
 
+    def test_app_start_validates_lerc_capabilities_and_max_z_error(self):
+        st = ro_app.AppState.__new__(ro_app.AppState)
+        st.job = None
+        st.bench = None
+        st.settings = {"form": {}, "ui": {}, "recipes": {}}
+        st.engine = {
+            "python": sys.executable,
+            "kind": "python",
+            "info": {"gdal": "3.12.0", "gtiff": True, "cog": True, "zstd": True, "lerc": False},
+        }
+        with self.assertRaises(ro_app.AppError) as ctx:
+            st.start(dict(mode="cog", compression="LERC_ZSTD", input_files=["x.tif"], same_folder=True))
+        self.assertIn("liblerc", str(ctx.exception))
+
+        st.engine["info"].update({"lerc": True, "lerc_zstd": True, "cog_lerc_zstd": True})
+        with self.assertRaises(ro_app.AppError) as ctx2:
+            st.start(dict(mode="cog", compression="LERC_ZSTD", max_z_error=-0.5, input_files=["x.tif"], same_folder=True))
+        self.assertIn("0 or greater", str(ctx2.exception))
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # GDAL integration (engine subprocess)

@@ -51,7 +51,7 @@ function wireEvents() {
     const name = window.prompt('Name this custom preset (e.g. "Drone 5cm WebP"):');
     if (!name || !name.trim()) return;
     const snap = {};
-    for (const k of ['mode','auto_route','compression','effort','zlevel','zstd_level','jpeg_quality','predictor','blocksize','overviews','resampling','compress_tiled','compress_blocksize','compress_overviews','compress_resampling','bigtiff','mask_black','pixel_size_enabled','pixel_size','pixel_resampling','sparse_tiles','keep_smaller']) {
+    for (const k of ['mode','auto_route','compression','effort','zlevel','zstd_level','jpeg_quality','max_z_error','predictor','blocksize','overviews','resampling','compress_tiled','compress_blocksize','compress_overviews','compress_resampling','bigtiff','mask_black','pixel_size_enabled','pixel_size','pixel_resampling','sparse_tiles','keep_smaller']) {
       snap[k] = S.form[k];
     }
     try {
@@ -99,6 +99,10 @@ function wireEvents() {
   bindChips('#zlevelChips', 'zlevel');
   bindChips('#zstdChips', 'zstd_level');
   bindChips('#jqChips', 'jpeg_quality');
+  $$('#mzeChips button').forEach(b => b.onclick = () => {
+    S.form.max_z_error = Number(b.dataset.val);
+    markDryRunStale(); syncFormToDom(); scheduleSaveForm(); renderQueue();
+  });
 
   $$('[data-k]').forEach(el => {
     const k = el.dataset.k;
@@ -108,14 +112,14 @@ function wireEvents() {
       else if (el.type === 'range' || el.type === 'number' || k === 'blocksize' || k === 'compress_blocksize') {
         S.form[k] = el.value === '' ? '' : Number(el.value);
       } else S.form[k] = el.value;
-      if (['zlevel','zstd_level','jpeg_quality','predictor','blocksize','overviews','compress_tiled','compress_blocksize','compress_overviews','pixel_size_enabled','pixel_size'].includes(k)) markDryRunStale();
+      if (['zlevel','zstd_level','jpeg_quality','max_z_error','predictor','blocksize','overviews','compress_tiled','compress_blocksize','compress_overviews','pixel_size_enabled','pixel_size'].includes(k)) markDryRunStale();
       if (k === 'recursive' || k === 'folder_filter') refreshFolders();
       if (k === 'output_folder' || k === 'same_folder') refreshDisk();
       if (k === 'clip_path') loadVectorInfo(el.value);
       if (['clip_enabled', 'clip_layer', 'clip_where'].includes(k)) scheduleClipCheck();
       syncFormToDom();
       scheduleSaveForm();
-      if (['pixel_size_enabled', 'pixel_size', 'mask_black', 'clip_enabled', 'compression', 'predictor', 'resampling', 'compress_resampling'].includes(k)) renderQueue();
+      if (['pixel_size_enabled', 'pixel_size', 'mask_black', 'clip_enabled', 'compression', 'max_z_error', 'predictor', 'resampling', 'compress_resampling'].includes(k)) renderQueue();
     });
   });
 
@@ -452,6 +456,7 @@ async function boot() {
     if (![256, 512, 1024].includes(Number(S.form.compress_blocksize))) S.form.compress_blocksize = 512;
     if (!['auto', '1', '2', '3'].includes(String(S.form.predictor))) S.form.predictor = 'auto';
     if (!['IF_SAFER', 'YES', 'NO'].includes(String(S.form.bigtiff))) S.form.bigtiff = 'IF_SAFER';
+    if (S.form.max_z_error == null || S.form.max_z_error === '' || !isFinite(Number(S.form.max_z_error)) || Number(S.form.max_z_error) < 0) S.form.max_z_error = 0;
     // One-time repair of settings saved by early development builds, where a Compress run
     // saved its own values over the COG settings of the same name and could switch COG
     // overviews off.

@@ -6,12 +6,12 @@ Linux) so RustGIS's `uv` Python environment installs cleanly everywhere without 
 system GDAL or QGIS.
 
 Provides:
-  - Optimize (COG): Auto-route, DEFLATE/ZSTD/LZW/JPEG/WebP, effort levels, tile sizes,
-    overviews & resampling, optional black-border transparency, optional pixel-size warp,
-    atomic temp write + post-write verification.
-  - Compress (GeoTIFF): Auto-route, DEFLATE 1-9, ZSTD 1-22, LZW, JPEG, WebP, exact TIFF
-    predictor, optional tiling & overviews, size guard (`keep_smaller`), atomic write +
-    post-write verification.
+  - Optimize (COG): Auto-route, DEFLATE/ZSTD/LZW/JPEG/WebP/LERC/LERC_DEFLATE/LERC_ZSTD,
+    effort levels, tile sizes, overviews & resampling, optional black-border transparency,
+    optional pixel-size warp, atomic temp write + post-write verification.
+  - Compress (GeoTIFF): Auto-route, DEFLATE 1-9, ZSTD 1-22, LZW, JPEG, WebP,
+    LERC/LERC_DEFLATE/LERC_ZSTD (`max_z_error`), exact TIFF predictor, optional tiling &
+    overviews, size guard (`keep_smaller`), atomic write + post-write verification.
   - Inspect & COG Check: zero-side-effect inspection (`.aux.xml` untouched), TIFF IFD
     parsing, GDAL ghost header inspection, COG compliance and health notes.
   - Codec Advisor: representative sample-window trials across suitable lossless and lossy
@@ -52,6 +52,7 @@ from rasteropt.cog_base import (  # noqa: E402
     DEFAULT_SUFFIX as COG_DEFAULT_SUFFIX,
     EFFORT_LEVELS,
     IF_EXISTS,
+    LERC_NAMES,
     RESAMPLING_NAMES,
     COGError,
 )
@@ -118,6 +119,19 @@ class OptimizerError(Exception):
 
 def _gdal_dtype(rio_dtype: str) -> str:
     return _RIO_TO_GDAL_DTYPE.get(str(rio_dtype).lower(), str(rio_dtype))
+
+
+def _parse_max_z_error(value: Any) -> float:
+    """Validate and return a non-negative finite LERC MAX_Z_ERROR value."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return 0.0
+    try:
+        mze = float(value)
+    except (TypeError, ValueError) as exc:
+        raise OptimizerError(f"Invalid LERC max_z_error {value!r}: must be 0 or greater.") from exc
+    if not math.isfinite(mze) or mze < 0.0:
+        raise OptimizerError(f"Invalid LERC max_z_error {value!r}: must be 0 or greater.")
+    return mze
 
 
 def resolve_predictor(
@@ -870,6 +884,7 @@ def optimize_one_cog(
     codec: str = "AUTO",
     effort: str = "balanced",
     quality: int = 80,
+    max_z_error: float = 0.0,
     blocksize: int = 512,
     overviews: bool = True,
     resampling: str = "AUTO",
@@ -944,6 +959,18 @@ def optimize_one_cog(
                 "Use ZSTD, DEFLATE, or LZW instead."
             )
 
+    mze: float | None = None
+    if comp in LERC_NAMES:
+        mze = _parse_max_z_error(max_z_error)
+        if dtype_name.startswith("C"):
+            raise OptimizerError(f"{comp} does not support complex data type ({dtype_name}). Use DEFLATE or ZSTD.")
+        if nbits == 1:
+            raise OptimizerError(f"{comp} COG does not support 1-bit rasters. Use DEFLATE or LZW.")
+        if has_ct and mze > 0.0:
+            raise OptimizerError(
+                "Error-bounded LERC (max_z_error > 0) can alter palette class indices; use max_z_error=0 for lossless or DEFLATE."
+            )
+
     bs = int(blocksize) if int(blocksize) in BLOCK_SIZES else 512
     eff_key = effort if effort in ("fast", "balanced", "max") else "balanced"
     ovr_res = _resolve_ovr_resampling(resampling, has_ct, nbits, dtype_name)
@@ -960,10 +987,13 @@ def optimize_one_cog(
 
     if overviews:
         cog_opts["OVERVIEW_RESAMPLING"] = ovr_res
+        if comp in LERC_NAMES:
+            cog_opts["OVERVIEW_COMPRESS"] = comp
+            cog_opts["MAX_Z_ERROR_OVERVIEW"] = f"{mze:g}"
     else:
         cog_opts["OVERVIEWS"] = "NONE"
 
-    if comp in ("DEFLATE", "ZSTD"):
+    if comp in ("DEFLATE", "ZSTD", "LERC_DEFLATE", "LERC_ZSTD"):
         lvl = EFFORT_LEVELS.get(comp, {}).get(eff_key)
         if lvl is not None:
             cog_opts["LEVEL"] = lvl
@@ -972,6 +1002,12 @@ def optimize_one_cog(
         cog_opts["PREDICTOR"] = _COG_PREDICTOR_MAP[pred_code]
         if pred_note:
             notes.append(pred_note)
+    elif comp in LERC_NAMES:
+        cog_opts["MAX_Z_ERROR"] = f"{mze:g}"
+        if mze > 0.0:
+            notes.append(f"LERC error-bounded (lossy): MAX_Z_ERROR={mze:g}")
+        else:
+            notes.append("LERC lossless (MAX_Z_ERROR=0)")
     elif comp in ("JPEG", "WEBP"):
         cog_opts["QUALITY"] = max(1, min(100, int(quality)))
 
@@ -1041,6 +1077,7 @@ def optimize_one_cog(
         "input": src_path,
         "output": out_path,
         "codec": comp,
+        "max_z_error": mze if comp in LERC_NAMES else None,
         "blocksize": bs,
         "overviews": overviews,
         "resampling": ovr_res if overviews else "NONE",
@@ -1060,6 +1097,7 @@ def compress_one_geotiff(
     zlevel: int = 6,
     zstd_level: int = 9,
     quality: int = 85,
+    max_z_error: float = 0.0,
     predictor: str = "auto",
     tiled: bool = True,
     blocksize: int = 512,
@@ -1125,10 +1163,28 @@ def compress_one_geotiff(
         co["SPARSE_OK"] = "TRUE"
 
     alpha_to_mask = False
+    mze: float | None = None
     if comp == "DEFLATE":
         co["ZLEVEL"] = max(1, min(9, int(zlevel)))
     elif comp == "ZSTD":
         co["ZSTD_LEVEL"] = max(1, min(22, int(zstd_level)))
+    elif comp in LERC_NAMES:
+        mze = _parse_max_z_error(max_z_error)
+        if dtype_name.startswith("C"):
+            raise OptimizerError(f"{comp} does not support complex data type ({dtype_name}). Use DEFLATE or ZSTD.")
+        if has_ct and mze > 0.0:
+            raise OptimizerError(
+                "Error-bounded LERC (max_z_error > 0) can alter palette class indices; use max_z_error=0 for lossless or DEFLATE."
+            )
+        co["MAX_Z_ERROR"] = f"{mze:g}"
+        if comp == "LERC_DEFLATE":
+            co["ZLEVEL"] = max(1, min(9, int(zlevel)))
+        elif comp == "LERC_ZSTD":
+            co["ZSTD_LEVEL"] = max(1, min(22, int(zstd_level)))
+        if mze > 0.0:
+            notes.append(f"LERC error-bounded (lossy): MAX_Z_ERROR={mze:g}")
+        else:
+            notes.append("LERC lossless (MAX_Z_ERROR=0)")
     elif comp == "WEBP":
         if dtype_name != "Byte" or has_ct or expected["bands"] not in (3, 4):
             raise OptimizerError(
@@ -1174,6 +1230,11 @@ def compress_one_geotiff(
         co["PREDICTOR"] = pred_code
         if pred_note:
             notes.append(pred_note)
+        if expected["bands"] == 4 and not real_alpha:
+            co["ALPHA"] = "NO"
+        elif expected["bands"] == 4 and real_alpha and not expected["alpha_last"]:
+            co["ALPHA"] = "YES"
+    elif comp in LERC_NAMES:
         if expected["bands"] == 4 and not real_alpha:
             co["ALPHA"] = "NO"
         elif expected["bands"] == 4 and real_alpha and not expected["alpha_last"]:
@@ -1226,9 +1287,14 @@ def compress_one_geotiff(
                     if progress:
                         progress(f"Building overviews {levels} ({ovr_res_name})...")
                     rs_enum = _RESAMPLING_MAP.get(ovr_res_name, Resampling.average)
-                    with rasterio.open(tmp_path, "r+") as dst:
-                        dst.build_overviews(levels, rs_enum)
-                        dst.update_tags(ns="rio_overview", resampling=ovr_res_name.lower())
+                    if comp in LERC_NAMES:
+                        with rasterio.Env(COMPRESS_OVERVIEW=comp, MAX_Z_ERROR_OVERVIEW=f"{mze:g}"):
+                            with rasterio.open(tmp_path, "r+") as dst:
+                                dst.build_overviews(levels, rs_enum)
+                    else:
+                        with rasterio.open(tmp_path, "r+") as dst:
+                            dst.build_overviews(levels, rs_enum)
+                            dst.update_tags(ns="rio_overview", resampling=ovr_res_name.lower())
 
         final_bytes = file_size_bytes(tmp_path)
         if keep_smaller and src_bytes > 0 and final_bytes >= src_bytes:
@@ -1273,6 +1339,7 @@ def compress_one_geotiff(
         "input": src_path,
         "output": out_path,
         "codec": comp,
+        "max_z_error": mze if comp in LERC_NAMES else None,
         "tiled": tiled,
         "blocksize": bs if tiled else None,
         "overviews": overviews,
@@ -1297,6 +1364,7 @@ def inspect_raster(path: str) -> dict[str, Any]:
             ims = ds.tags(ns="IMAGE_STRUCTURE") or {}
             comp = ims.get("COMPRESSION") or (ds.compression.value.upper() if ds.compression else "NONE")
             predictor = ims.get("PREDICTOR")
+            max_z_error = ims.get("MAX_Z_ERROR")
             layout = ims.get("LAYOUT", "").upper()
             tiled = bool(ds.profile.get("tiled", False))
             block_shape = ds.block_shapes[0] if ds.block_shapes else None
@@ -1371,8 +1439,19 @@ def inspect_raster(path: str) -> dict[str, Any]:
         recommended = route_codec(dtype_name, nb, has_color_table=has_ct, nbits=nbits, alpha_last=real_alpha, zstd_ok=True)
 
         health: list[str] = []
-        if comp.upper() in ("NONE", ""):
-            health.append("Uncompressed — compressing with Auto-route can save significant storage.")
+        comp_up = comp.upper()
+        lerc_fit = dtype_name != "Byte" and not has_ct
+        if comp_up in ("NONE", ""):
+            if lerc_fit:
+                health.append(
+                    "Uncompressed — compressing with Auto-route (ZSTD) or LERC_ZSTD (lossless at max_z_error=0) can save significant storage."
+                )
+            else:
+                health.append("Uncompressed — compressing with Auto-route can save significant storage.")
+        elif lerc_fit and comp_up in ("DEFLATE", "ZSTD", "LZW"):
+            health.append(
+                f"{comp_up} is a generic codec; LERC_ZSTD is often smaller for elevation/scientific data (lossless at max_z_error=0, or set a tolerance such as 0.01)."
+            )
         if not tiled and max(w, h) > 512:
             health.append("Stripped layout — tiling (256/512 px) speeds up panning and partial reads.")
         if max(w, h) > 1024 and not ovrs:
@@ -1409,6 +1488,7 @@ def inspect_raster(path: str) -> dict[str, Any]:
             "nodata": effective_nodata,
             "compression": comp,
             "predictor": predictor,
+            "max_z_error": max_z_error,
             "tiled": tiled,
             "block_shape": list(block_shape) if block_shape else None,
             "overviews": ovrs,

@@ -13,6 +13,7 @@ function effectiveCfg(extra = {}) {
     overviews: isCog ? !!f.overviews : !!f.compress_overviews,
     resampling: isCog ? (f.resampling || 'AUTO') : (f.compress_resampling || 'AUTO'),
     ovr_resampling: isCog ? (f.resampling || 'AUTO') : (f.compress_resampling || 'AUTO'),
+    max_z_error: Math.max(0, Number(f.max_z_error || 0) || 0),
     ...extra,
   };
 }

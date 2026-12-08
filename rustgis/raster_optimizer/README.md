@@ -7,8 +7,8 @@ Create **Cloud Optimized GeoTIFFs (COGs)**, compress GeoTIFFs with **Auto-route*
 ## Ribbon Tab, Tools & Commands
 
 ### Map Layers (One-Step Interactive Workflow)
-- **Optimize Active (COG)** (`optimize-active-cog`) — Convert an open map raster layer into a verified COG (writes to a temporary file by default and adds it straight to the map, or saves permanently to a chosen folder).
-- **Compress Active** (`compress-active`) — Compress an open map raster layer with exact DEFLATE/ZSTD levels, JPEG/WebP quality, TIFF predictor, and optional size guard.
+- **Optimize Active (COG)** (`optimize-active-cog`) — Convert an open map raster layer into a verified COG (supports Auto-route, DEFLATE, ZSTD, LZW, JPEG, WebP, and LERC / LERC_DEFLATE / LERC_ZSTD with `max_z_error`; writes to a temporary file by default and adds it straight to the map, or saves permanently to a chosen folder).
+- **Compress Active** (`compress-active`) — Compress an open map raster layer with exact DEFLATE/ZSTD levels, JPEG/WebP quality, LERC `max_z_error`, TIFF predictor, and optional size guard.
 - **Inspect & COG Check** (`inspect-active-raster`) — Check COG compliance (`LAYOUT=COG`, tiling, IFDs, overviews), compression, CRS, and health notes without touching `.aux.xml`.
 - **Codec Advisor** (`advise-active-raster`) — Benchmark suitable lossless & lossy codecs (DEFLATE, ZSTD, LZW, LERC+ZSTD, JPEG, WebP) on sample windows and display a ranked table of estimated size, speed, and fidelity (PSNR / RMSE / max error).
 - **Load Last Output** (`load-last-output`) — Add the most recent tool output directly onto the map.

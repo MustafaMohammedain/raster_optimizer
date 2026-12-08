@@ -254,6 +254,9 @@
                   <button type="button" data-v="LZW"><b>LZW</b></button>
                   <button type="button" data-v="JPEG"><b>JPEG</b></button>
                   <button type="button" data-v="WEBP" id="btnCompWebp"><b>WebP</b></button>
+                  <button type="button" data-v="LERC" id="btnCompLerc" title="LERC (lossless at 0, or error-bounded)"><b>LERC</b></button>
+                  <button type="button" data-v="LERC_DEFLATE" id="btnCompLercDeflate" title="LERC + DEFLATE (elevation / scientific)"><b>LERC+DEFLATE</b></button>
+                  <button type="button" data-v="LERC_ZSTD" id="btnCompLercZstd" title="LERC + ZSTD (elevation / scientific, fast)"><b>LERC+ZSTD</b></button>
                 </div>
               </div>
 
@@ -306,6 +309,20 @@
                     <span class="mono qnum" id="jqVal">80</span>
                   </div>
                   <input id="f_jpeg_quality" type="range" min="40" max="100" step="1" data-k="jpeg_quality">
+                </div>
+
+                <div class="field" id="rowMaxZError">
+                  <div class="slider-top">
+                    <label class="plbl" for="f_max_z_error"><span>LERC max error</span><button type="button" class="phelp" data-help="max_z_error" aria-label="About LERC max error">?</button></label>
+                    <div class="chips" id="mzeChips">
+                      <button type="button" data-val="0">0</button>
+                      <button type="button" data-val="0.001">0.001</button>
+                      <button type="button" data-val="0.01">0.01</button>
+                      <button type="button" data-val="0.1">0.1</button>
+                    </div>
+                  </div>
+                  <input id="f_max_z_error" type="number" min="0" step="any" placeholder="0 (lossless)" data-k="max_z_error">
+                  <span class="whisper" id="mzeWhisper"></span>
                 </div>
 
                 <div class="field" id="rowPredictor">

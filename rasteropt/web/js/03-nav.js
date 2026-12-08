@@ -51,6 +51,9 @@ function switchMode(newMode) {
   if (S.form.compression === 'WEBP' && S.engine && !(newMode === 'cog' ? S.engine.cog_webp : S.engine.webp)) {
     S.form.compression = 'JPEG';
   }
+  if (LERC.has(S.form.compression) && S.engine && !lercSupported(S.form.compression, newMode === 'cog', S.engine)) {
+    S.form.compression = S.engine.zstd ? 'ZSTD' : 'DEFLATE';
+  }
   markDryRunStale();
   syncFormToDom();
   scheduleSaveForm();

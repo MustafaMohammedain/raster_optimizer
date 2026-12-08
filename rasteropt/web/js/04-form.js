@@ -44,6 +44,20 @@ function paintRange(el) {
 }
 document.addEventListener('input', e => { if (e.target instanceof HTMLInputElement && e.target.type === 'range') paintRange(e.target); });
 
+function lercSupported(comp, isCog, eng) {
+  if (!eng) return true;
+  if (isCog) {
+    if (comp === 'LERC') return !!(eng.cog_lerc ?? (eng.cog && eng.lerc));
+    if (comp === 'LERC_DEFLATE') return !!(eng.cog_lerc_deflate ?? (eng.cog && eng.lerc));
+    if (comp === 'LERC_ZSTD') return !!(eng.cog_lerc_zstd ?? (eng.cog && eng.lerc && eng.zstd));
+  } else {
+    if (comp === 'LERC') return !!eng.lerc;
+    if (comp === 'LERC_DEFLATE') return !!(eng.lerc_deflate ?? eng.lerc);
+    if (comp === 'LERC_ZSTD') return !!(eng.lerc_zstd ?? (eng.lerc && eng.zstd));
+  }
+  return false;
+}
+
 function syncFormToDom() {
   const f = S.form;
   const setSeg = (sel, val) => $$(sel + ' button').forEach(b => b.classList.toggle('on', String(b.dataset.v) === String(val)));
@@ -64,6 +78,8 @@ function syncFormToDom() {
   $$('#zlevelChips button').forEach(b => b.classList.toggle('on', Number(b.dataset.val) === Number(f.zlevel)));
   $$('#zstdChips button').forEach(b => b.classList.toggle('on', Number(b.dataset.val) === Number(f.zstd_level)));
   $$('#jqChips button').forEach(b => b.classList.toggle('on', Number(b.dataset.val) === Number(f.jpeg_quality)));
+  const mzeNum = Number(f.max_z_error || 0);
+  $$('#mzeChips button').forEach(b => b.classList.toggle('on', Number(b.dataset.val) === mzeNum));
   $$('input[type="range"]').forEach(paintRange);
   syncChoiceAria();
 
@@ -83,11 +99,15 @@ function renderFormVisibility() {
   const isCog = f.mode === 'cog';
   const comp = f.compression;
   const isLossy = LOSSY.has(comp);
+  const isLerc = LERC.has(comp);
   const auto = !!f.auto_route;
 
   const eng = S.engine;
   $('#btnCompZstd').disabled = !!(eng && !eng.zstd);
   $('#btnCompWebp').disabled = !!(eng && !(isCog ? eng.cog_webp : eng.webp));
+  $('#btnCompLerc').disabled = !!(eng && !lercSupported('LERC', isCog, eng));
+  $('#btnCompLercDeflate').disabled = !!(eng && !lercSupported('LERC_DEFLATE', isCog, eng));
+  $('#btnCompLercZstd').disabled = !!(eng && !lercSupported('LERC_ZSTD', isCog, eng));
   $('#preDemSub').textContent = (eng && !eng.zstd) ? 'DEFLATE · Float P3' : 'ZSTD · Float P3';
   $('#presetRail [data-preset="dem"]').title = 'DEM / DSM · ' + $('#preDemSub').textContent;
   for (const [k, d] of Object.entries(PRESET_DESC[isCog ? 'cog' : 'compress'])) {
@@ -100,11 +120,17 @@ function renderFormVisibility() {
   $('#autoRouteBanner').hidden = !auto;
   $('#rowCodec').style.display = auto ? 'none' : '';
 
-  $('#rowEffort').style.display = (isCog && (auto || comp === 'DEFLATE' || comp === 'ZSTD')) ? '' : 'none';
-  $('#rowZlevel').style.display = (!isCog && (auto || comp === 'DEFLATE')) ? '' : 'none';
-  $('#rowZstdLevel').style.display = (!isCog && (auto || comp === 'ZSTD')) ? '' : 'none';
+  $('#rowEffort').style.display = (isCog && (auto || comp === 'DEFLATE' || comp === 'ZSTD' || comp === 'LERC_DEFLATE' || comp === 'LERC_ZSTD')) ? '' : 'none';
+  $('#rowZlevel').style.display = (!isCog && (auto || comp === 'DEFLATE' || comp === 'LERC_DEFLATE')) ? '' : 'none';
+  $('#rowZstdLevel').style.display = (!isCog && (auto || comp === 'ZSTD' || comp === 'LERC_ZSTD')) ? '' : 'none';
   $('#rowQuality').style.display = (auto || isLossy) ? '' : 'none';
-  $('#rowPredictor').style.display = (!isCog && !auto && !isLossy) ? '' : 'none';
+  $('#rowMaxZError').style.display = (!auto && isLerc) ? '' : 'none';
+  $('#rowPredictor').style.display = (!isCog && !auto && !isLossy && !isLerc) ? '' : 'none';
+
+  const mzeVal = Number(f.max_z_error || 0);
+  $('#mzeWhisper').textContent = (isFinite(mzeVal) && mzeVal > 0)
+    ? `Error-bounded (±${mzeVal} per pixel · lossy)`
+    : '0 = lossless (exact pixel values)';
 
   // Tiling & Overviews: Open card in Optimize, Collapsed fold (Off by default) in Compress
   $('#cardTileCog').hidden = !isCog;
@@ -120,8 +146,9 @@ function renderFormVisibility() {
 
   // the closed setting rows show what is set inside them
   const vis = id => $(id).style.display !== 'none';
-  const codecName = comp === 'WEBP' ? 'WebP' : comp;
+  const codecName = codecLabel(comp);
   const cparts = auto ? [] : [codecName];
+  if (vis('#rowMaxZError')) cparts.push(mzeVal > 0 ? `±${mzeVal}` : 'lossless');
   if (vis('#rowEffort')) cparts.push({ fast: 'Fast', balanced: 'Balanced', max: 'Smallest' }[f.effort] || f.effort);
   if (vis('#rowZlevel')) cparts.push(auto ? `DEFLATE ${f.zlevel}` : `level ${f.zlevel}`);
   if (vis('#rowZstdLevel')) cparts.push(auto ? `ZSTD ${f.zstd_level}` : `level ${f.zstd_level}`);
@@ -195,29 +222,50 @@ function buildOptsPreview() {
   if (f.mode === 'cog') {
     opts.push('-of COG', `COMPRESS=${f.auto_route ? 'AUTO(per-file)' : f.compression}`, `BLOCKSIZE=${f.blocksize}`, `BIGTIFF=${f.bigtiff}`);
     if (f.auto_route || LOSSY.has(f.compression)) opts.push(`QUALITY=${f.jpeg_quality}`);
-    if (f.auto_route || !LOSSY.has(f.compression)) {
+    if (!f.auto_route && LERC.has(f.compression)) {
+      opts.push(`MAX_Z_ERROR=${f.max_z_error}`);
+      if (f.compression === 'LERC_DEFLATE' || f.compression === 'LERC_ZSTD') {
+        const lv = f.compression === 'LERC_ZSTD' ? { fast: 1, balanced: 3, max: 9 }[f.effort]
+                 : { fast: 1, balanced: 6, max: 9 }[f.effort];
+        if (lv) opts.push(`LEVEL=${lv}`);
+      }
+    } else if (f.auto_route || !LOSSY.has(f.compression)) {
       opts.push('PREDICTOR=AUTO(2/3)');
       const lv = f.compression === 'ZSTD' ? { fast: 1, balanced: 3, max: 9 }[f.effort]
                : { fast: 1, balanced: 6, max: 9 }[f.effort];
       if (lv) opts.push(`LEVEL=${lv}`);
     }
-    opts.push(f.overviews ? `OVERVIEW_RESAMPLING=${f.resampling}` : 'OVERVIEWS=NONE');
+    if (f.overviews) {
+      opts.push(`OVERVIEW_RESAMPLING=${f.resampling}`);
+      if (!f.auto_route && LERC.has(f.compression)) {
+        opts.push(`OVERVIEW_COMPRESS=${f.compression}`, `MAX_Z_ERROR_OVERVIEW=${f.max_z_error}`);
+      }
+    } else {
+      opts.push('OVERVIEWS=NONE');
+    }
     if (f.sparse_tiles) opts.push('SPARSE_OK=TRUE');
     if (f.mask_black) opts.push('MASK_BLACK=(0,0,0)->ALPHA');
     if (f.pixel_size_enabled && f.pixel_size) opts.push(`-tr ${f.pixel_size} ${f.pixel_size} (${f.pixel_resampling})`);
     if (f.clip_enabled && f.clip_path) opts.push(`-cutline "${baseName(f.clip_path)}"`);
   } else {
     opts.push('-of GTiff', `COMPRESS=${f.auto_route ? 'AUTO(per-file)' : f.compression}`);
-    if (f.auto_route || f.compression === 'DEFLATE') opts.push(`ZLEVEL=${f.zlevel}`);
-    if (f.auto_route || f.compression === 'ZSTD') opts.push(`ZSTD_LEVEL=${f.zstd_level}`);
+    if (f.auto_route || f.compression === 'DEFLATE' || f.compression === 'LERC_DEFLATE') opts.push(`ZLEVEL=${f.zlevel}`);
+    if (f.auto_route || f.compression === 'ZSTD' || f.compression === 'LERC_ZSTD') opts.push(`ZSTD_LEVEL=${f.zstd_level}`);
     if (f.auto_route || f.compression === 'JPEG') opts.push(`JPEG_QUALITY=${f.jpeg_quality}`, 'PHOTOMETRIC=YCBCR');
     else if (f.compression === 'WEBP') opts.push(`WEBP_LEVEL=${f.jpeg_quality}`);
-    if (f.auto_route || !LOSSY.has(f.compression)) opts.push(`PREDICTOR=${f.auto_route ? 'AUTO' : String(f.predictor).toUpperCase()}`);
+    if (!f.auto_route && LERC.has(f.compression)) {
+      opts.push(`MAX_Z_ERROR=${f.max_z_error}`);
+    } else if (f.auto_route || !LOSSY.has(f.compression)) {
+      opts.push(`PREDICTOR=${f.auto_route ? 'AUTO' : String(f.predictor).toUpperCase()}`);
+    }
     if (f.tiled) opts.push('TILED=YES', `BLOCKXSIZE=${f.blocksize}`, `BLOCKYSIZE=${f.blocksize}`);
     else opts.push('TILED=NO');
     opts.push(`BIGTIFF=${f.bigtiff}`);
     if (f.sparse_tiles) opts.push('SPARSE_OK=TRUE');
-    if (f.overviews) opts.push(`OVERVIEWS=INTERNAL(${f.resampling})`);
+    if (f.overviews) {
+      opts.push(`OVERVIEWS=INTERNAL(${f.resampling})`);
+      if (!f.auto_route && LERC.has(f.compression)) opts.push(`MAX_Z_ERROR_OVERVIEW=${f.max_z_error}`);
+    }
   }
   opts.push(`NUM_THREADS=${f.multithread ? 'ALL_CPUS' : '1'}`);
   return opts.join('  ');
@@ -296,6 +344,7 @@ function estimateBytesForFile(f, inf) {
   let ratio = 0.45;
   if (comp === 'JPEG') ratio = 0.08 + (cfg.jpeg_quality - 40) * 0.0022;
   else if (comp === 'WEBP') ratio = 0.065 + (cfg.jpeg_quality - 40) * 0.0018;
+  else if (LERC.has(comp)) ratio = Number(cfg.max_z_error || 0) > 0 ? 0.22 : (inf.dtype?.startsWith('Float') ? 0.30 : 0.42);
   else if (comp === 'ZSTD') ratio = inf.dtype?.startsWith('Float') ? 0.34 : 0.44;
   else if (comp === 'DEFLATE') ratio = inf.dtype?.startsWith('Float') ? 0.36 : 0.46;
   else ratio = 0.54;

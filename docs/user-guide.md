@@ -65,9 +65,12 @@ The top bar has three groups:
   archives and deliveries smaller, or when the receiving software needs a particular codec, level or
   predictor. Tiling and overviews are off by default.
 
-Both can be lossless (DEFLATE, ZSTD, LZW) or lossy (JPEG, WebP). Lossless keeps every pixel value.
-Lossy files are smaller still but change pixel values slightly, so keep them for imagery that people
-look at, not for DEMs or classified maps. Auto-route follows this rule for you.
+Both can write lossless (DEFLATE, ZSTD, LZW), LERC (`LERC`, `LERC+DEFLATE`, `LERC+ZSTD` — lossless at
+max error `0`, or error-bounded above `0`), or lossy (JPEG, WebP). Lossless keeps every pixel
+value. Error-bounded LERC keeps every pixel within your `LERC max error` tolerance, which makes it
+well suited to DEMs and scientific grids. JPEG and WebP are smaller still but change pixel values, so
+keep them for imagery that people look at, not for DEMs or classified maps. Auto-route follows this
+rule for you (and keeps DEMs on ZSTD/DEFLATE for widest reader compatibility; LERC is opt-in).
 
 ## Optimize and Compress
 
@@ -110,7 +113,7 @@ Each row shows what will happen to one raster, and then what happened:
 | Raster | The file name and its folder |
 | Size and type | Pixels, bands, data type and pixel size. With **Resample pixel size** on, the new size in bold |
 | File size | On disk |
-| Output plan | The codec this raster will get, marked **lossy** for JPEG and WebP, and the estimated output size. After **Sample Dry-Run**, the size is measured, not estimated |
+| Output plan | The codec this raster will get, marked **lossy** for JPEG, WebP and error-bounded LERC (`max error > 0`), and the estimated output size. After **Sample Dry-Run**, the size is measured, not estimated |
 | Status | Before a batch: **Ready**, or a problem such as **NoData edges**, **Out of bounds** (outside the clip polygons) or **Unreadable**. During a batch: **Waiting**; the stage and progress of the raster being written, for example "Building overviews"; or **Next batch** for rows added after it started. After it: **Checked, 61% smaller**, **Skipped**, **Kept original** or **Failed** |
 
 The buttons at the end of a row:
@@ -158,14 +161,20 @@ row shows its current setting, for example "512 px · overviews on". Rows stay o
 leave them.
 
 **Compression.**
-- **Codec**: DEFLATE, ZSTD, LZW, JPEG or WebP. ZSTD and WebP are greyed out when your GDAL build
-  lacks them.
-- Optimize: **Compression level** (Fast, Balanced, Smallest) for DEFLATE and ZSTD.
-- Compress: **DEFLATE level** (1–9) and **ZSTD level** (1–22), with quick picks.
-- **JPEG quality** or **WebP quality** for the lossy codecs.
-- Lossless codecs use a TIFF predictor: 3 (floating point) for float data, 2 (horizontal) for other
-  integer data, and none for palette, 1-bit and complex rasters. In Compress you can also set
-  **Predictor** by hand; **Auto** follows this rule.
+- **Codec**: DEFLATE, ZSTD, LZW, JPEG, WebP, LERC, LERC+DEFLATE or LERC+ZSTD. ZSTD, WebP and the
+  LERC codecs are greyed out when your GDAL build lacks them.
+- **LERC max error**: maximum allowed error per pixel in the raster's units (`0` = lossless; e.g.
+  `0.01` = 1 cm on metric DEMs), with quick chips for `0`, `0.001`, `0.01` and `0.1`. Note: some
+  readers (such as GeoServer's default imageio-ext GeoTIFF reader) need the GDAL-backed reader to open
+  LERC files.
+- Optimize: **Compression level** (Fast, Balanced, Smallest) for DEFLATE, ZSTD, LERC+DEFLATE and
+  LERC+ZSTD.
+- Compress: **DEFLATE level** (1–9) for DEFLATE / LERC+DEFLATE, and **ZSTD level** (1–22) for ZSTD /
+  LERC+ZSTD, with quick picks.
+- **JPEG quality** or **WebP quality** for those lossy codecs.
+- DEFLATE, ZSTD and LZW use a TIFF predictor: 3 (floating point) for float data, 2 (horizontal) for
+  other integer data, and none for palette, 1-bit and complex rasters. In Compress you can also set
+  **Predictor** by hand; **Auto** follows this rule. LERC carries no TIFF predictor.
 
 **Tiling & Overviews.**
 - Optimize always tiles. Choose the **tile size** (256 to 2048 px) and whether to **build
@@ -356,8 +365,8 @@ used.
 **The GDAL button is red.** No usable GDAL was found. Open the GDAL dialog, then either add the
 `python.exe` of an OSGeo4W, QGIS or Conda installation, or install a GDAL wheel from there.
 
-**ZSTD or WebP is greyed out.** Your GDAL build cannot write it. Choose another environment in the
-GDAL dialog, or use DEFLATE or JPEG.
+**ZSTD, WebP or LERC is greyed out.** Your GDAL build cannot write it (LERC requires `liblerc`, plus
+`libzstd` for `LERC+ZSTD`). Choose another environment in the GDAL dialog, or use DEFLATE or JPEG.
 
 **"NoData edges" warning.** JPEG and WebP change pixel values next to NoData areas, so a thin edge
 may no longer match the NoData value. Use a lossless codec, or Auto-route, for rasters where exact

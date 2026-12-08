@@ -45,10 +45,15 @@ try:
     r["bigtiff"] = "BIGTIFF" in opts
     r["webp"] = "WEBP" in opts
     r["lerc"] = "LERC" in opts
+    r["lerc_deflate"] = "LERC_DEFLATE" in opts
+    r["lerc_zstd"] = "LERC_ZSTD" in opts
     cog = gdal.GetDriverByName("COG")
     r["cog"] = cog is not None
     copts = (cog.GetMetadataItem("DMD_CREATIONOPTIONLIST") or "") if cog else ""
     r["cog_webp"] = "WEBP" in copts
+    r["cog_lerc"] = "LERC" in copts
+    r["cog_lerc_deflate"] = "LERC_DEFLATE" in copts
+    r["cog_lerc_zstd"] = "LERC_ZSTD" in copts
     r["ovr_compress"] = "name='OVERVIEW_COMPRESS'" in copts
     r["validator"] = importlib.util.find_spec("osgeo_utils") is not None
     r["numpy"] = importlib.util.find_spec("numpy") is not None

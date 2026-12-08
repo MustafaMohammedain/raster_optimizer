@@ -212,10 +212,16 @@ class COGConverter(PlanMixin, ClipMixin, HelperMixin):
             'same folder as each input' if same_folder else output_folder))
         feedback.pushInfo('  Suffix       : {}'.format(output_suffix))
         feedback.pushInfo('  If exists    : {}'.format(if_exists))
-        feedback.pushInfo('  Compression  : {}{}'.format(
-            compress,
+        comp_detail = (
             '  (quality {})'.format(jpeg_quality) if compress in LOSSY else
-            '  (effort {}, level {})'.format(effort, level) if level else ''))
+            '  (MAX_Z_ERROR={:g}{}{})'.format(
+                max_z_error,
+                '' if max_z_error > 0 else ' lossless',
+                ', effort {}, level {}'.format(effort, level) if level else '')
+            if compress in LERC_NAMES else
+            '  (effort {}, level {})'.format(effort, level) if level else ''
+        )
+        feedback.pushInfo('  Compression  : {}{}'.format(compress, comp_detail))
         feedback.pushInfo('  Tile size    : {}'.format(blocksize))
         feedback.pushInfo('  BigTIFF      : {}'.format(bigtiff))
         feedback.pushInfo('  Overviews    : {}'.format(

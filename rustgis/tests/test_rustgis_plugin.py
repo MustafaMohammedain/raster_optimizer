@@ -876,3 +876,94 @@ def test_inspect_raster_detects_legacy_cog_vs_non_cog_byte_layout(tmp_path):
     bad_info = rio_engine.inspect_raster(str(bad_nd))
     assert bad_info["nodata"] == 70000.0
     assert any("Out-of-range NoData" in h for h in bad_info["health"])
+
+
+def test_lerc_cog_compress_inspect_and_handlers(tmp_path, monkeypatch):
+    dem = _make_dem(tmp_path / "dem_lerc.tif", size=512)
+    with rasterio.open(dem) as ds:
+        src_arr = ds.read(1)
+
+    # 1) Lossless LERC_ZSTD COG (max_z_error=0) -> bit-exact, valid COG
+    cog_lossless = rio_engine.optimize_one_cog(
+        str(dem), str(tmp_path / "dem_lerc0_COG.tif"), codec="LERC_ZSTD", max_z_error=0.0, blocksize=256
+    )
+    assert cog_lossless["codec"] == "LERC_ZSTD"
+    assert cog_lossless["max_z_error"] == 0.0
+    info0 = rio_engine.inspect_raster(cog_lossless["output"])
+    assert info0["is_cog"] is True
+    assert info0["compression"] == "LERC_ZSTD"
+    assert info0["max_z_error"] in (None, "0")
+    assert info0["predictor"] is None
+    with rasterio.open(cog_lossless["output"]) as ds:
+        assert np.array_equal(ds.read(1), src_arr)
+
+    # 2) Error-bounded LERC_ZSTD COG (max_z_error=0.05) -> max diff <= 0.05
+    cog_lossy = rio_engine.optimize_one_cog(
+        str(dem), str(tmp_path / "dem_lerc05_COG.tif"), codec="LERC_ZSTD", max_z_error=0.05, blocksize=256
+    )
+    assert cog_lossy["max_z_error"] == 0.05
+    with rasterio.open(cog_lossy["output"]) as ds:
+        out_arr = ds.read(1)
+        valid = src_arr != -9999.0
+        assert float(np.max(np.abs(out_arr[valid] - src_arr[valid]))) <= 0.0501
+
+    # 3) Compress GeoTIFF with LERC_DEFLATE + overviews + LERC plain
+    gt_deflate = rio_engine.compress_one_geotiff(
+        str(dem),
+        str(tmp_path / "dem_lerc_deflate.tif"),
+        codec="LERC_DEFLATE",
+        max_z_error=0.01,
+        zlevel=6,
+        overviews=True,
+        blocksize=256,
+    )
+    assert gt_deflate["codec"] == "LERC_DEFLATE"
+    assert gt_deflate["max_z_error"] == 0.01
+    with rasterio.open(gt_deflate["output"]) as ds:
+        tags = ds.tags(ns="IMAGE_STRUCTURE")
+        assert tags.get("COMPRESSION") == "LERC_DEFLATE"
+        assert tags.get("MAX_Z_ERROR") == "0.01"
+        assert "PREDICTOR" not in tags
+        assert ds.overviews(1)
+
+    gt_plain = rio_engine.compress_one_geotiff(
+        str(dem), str(tmp_path / "dem_lerc_plain.tif"), codec="LERC", max_z_error=0.0, blocksize=256
+    )
+    assert gt_plain["codec"] == "LERC"
+    report = plugin_main._format_inspect_report(rio_engine.inspect_raster(gt_deflate["output"]), "Inspect LERC")
+    assert "MAX_Z_ERROR=0.01, error-bounded" in report
+
+    # 4) Main tool & command dispatch with LERC_ZSTD and max_z_error
+    monkeypatch.setattr(plugin_main, "_STATE_FILE", tmp_path / "state.json")
+    monkeypatch.setattr(sdk.host, "transport", _MockTransport())
+    out_tool = plugin_main.handle(sdk.Request({
+        "kind": "tool",
+        "id": "optimize-cog",
+        "params": {
+            "input": str(dem),
+            "codec": "LERC_ZSTD",
+            "max_z_error": 0.01,
+            "blocksize": "256",
+            "out_dir": str(tmp_path / "tool_out"),
+        },
+    })) .to_dict()
+    assert any("LERC_ZSTD" in m for m in out_tool["messages"])
+    with rasterio.open(tmp_path / "tool_out" / "dem_lerc_COG.tif") as ds:
+        assert ds.tags(ns="IMAGE_STRUCTURE").get("COMPRESSION") == "LERC_ZSTD"
+        assert ds.tags(ns="IMAGE_STRUCTURE").get("MAX_Z_ERROR") == "0.01"
+
+    transport = _MockTransport({"raster.info": {"name": "dem_lerc", "path": str(dem)}})
+    monkeypatch.setattr(sdk.host, "transport", transport)
+    cmd_res = plugin_main.handle(sdk.Request({
+        "kind": "command",
+        "id": "compress-active",
+        "params": {
+            "codec": "LERC_ZSTD",
+            "max_z_error": 0.01,
+            "out_dir": str(tmp_path / "cmd_out"),
+            "add_to_map": False,
+        },
+    }))
+    assert cmd_res["ok"] is True
+    assert cmd_res["result"]["codec"] == "LERC_ZSTD"
+    assert cmd_res["result"]["max_z_error"] == 0.01

@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import datetime as _dt
 import json
+import math
 import os
 import re
 import tempfile
@@ -61,6 +62,18 @@ def _as_opt_float(raw: Any, name: str = "value") -> float | None:
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Invalid number for '{name}': {raw!r}") from exc
     return val if val > 0 else None
+
+
+def _as_nonneg_float(raw: Any, default: float = 0.0, name: str = "value") -> float:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid number for '{name}': {raw!r}") from exc
+    if not math.isfinite(val) or val < 0.0:
+        raise ValueError(f"'{name}' must be 0 or greater (got {raw!r}).")
+    return val
 
 
 def _as_bool(raw: Any, default: bool = False) -> bool:
@@ -264,7 +277,22 @@ def _format_inspect_report(info: dict[str, Any], title: str) -> str:
     res = info.get("resolution")
     res_str = f"{res[0]:.6g} x {res[1]:.6g}" if res else "n/a"
     ovrs = ", ".join(str(x) for x in info["overviews"]) if info.get("overviews") else "none"
-    comp_str = info["compression"] + (f" (predictor {info['predictor']})" if info.get("predictor") else "")
+    comp_extra: list[str] = []
+    if info.get("predictor"):
+        comp_extra.append(f"predictor {info['predictor']}")
+    if info["compression"].upper().startswith("LERC"):
+        mze = info.get("max_z_error")
+        try:
+            mze_f = float(mze) if mze not in (None, "") else None
+        except (TypeError, ValueError):
+            mze_f = None
+        if mze_f is not None and mze_f > 0:
+            comp_extra.append(f"MAX_Z_ERROR={mze_f:g}, error-bounded")
+        elif mze_f == 0:
+            comp_extra.append("MAX_Z_ERROR=0, lossless")
+        else:
+            comp_extra.append("lossless at MAX_Z_ERROR=0, else error-bounded")
+    comp_str = info["compression"] + (f" ({', '.join(comp_extra)})" if comp_extra else "")
     lines = [
         title,
         "-" * min(len(title), 60),
@@ -349,6 +377,7 @@ def _tool_optimize_cog(req: Request) -> ToolOutput:
         codec=_as_text(req.params.get("codec"), "AUTO"),
         effort=_as_text(req.params.get("effort"), "balanced"),
         quality=_as_int(req.params.get("quality"), 80, "quality"),
+        max_z_error=_as_nonneg_float(req.params.get("max_z_error"), 0.0, "max_z_error"),
         blocksize=_as_int(req.params.get("blocksize"), 512, "blocksize"),
         overviews=_as_bool(req.params.get("overviews"), True),
         resampling=_as_text(req.params.get("resampling"), "AUTO"),
@@ -423,6 +452,7 @@ def _tool_optimize_folder(req: Request) -> ToolOutput:
                 codec=_as_text(req.params.get("codec"), "AUTO"),
                 effort=_as_text(req.params.get("effort"), "balanced"),
                 quality=_as_int(req.params.get("quality"), 80, "quality"),
+                max_z_error=_as_nonneg_float(req.params.get("max_z_error"), 0.0, "max_z_error"),
                 blocksize=_as_int(req.params.get("blocksize"), 512, "blocksize"),
                 overviews=_as_bool(req.params.get("overviews"), True),
                 resampling=_as_text(req.params.get("resampling"), "AUTO"),
@@ -478,6 +508,7 @@ def _tool_compress_geotiff(req: Request) -> ToolOutput:
         zlevel=_as_int(req.params.get("zlevel"), 6, "zlevel"),
         zstd_level=_as_int(req.params.get("zstd_level"), 9, "zstd_level"),
         quality=_as_int(req.params.get("quality"), 85, "quality"),
+        max_z_error=_as_nonneg_float(req.params.get("max_z_error"), 0.0, "max_z_error"),
         predictor=_as_text(req.params.get("predictor"), "auto"),
         tiled=_as_bool(req.params.get("tiled"), True),
         blocksize=_as_int(req.params.get("blocksize"), 512, "blocksize"),
@@ -558,6 +589,7 @@ def _tool_compress_folder(req: Request) -> ToolOutput:
                 zlevel=_as_int(req.params.get("zlevel"), 6, "zlevel"),
                 zstd_level=_as_int(req.params.get("zstd_level"), 9, "zstd_level"),
                 quality=_as_int(req.params.get("quality"), 85, "quality"),
+                max_z_error=_as_nonneg_float(req.params.get("max_z_error"), 0.0, "max_z_error"),
                 predictor=_as_text(req.params.get("predictor"), "auto"),
                 tiled=_as_bool(req.params.get("tiled"), True),
                 blocksize=_as_int(req.params.get("blocksize"), 512, "blocksize"),
@@ -654,6 +686,7 @@ def _cmd_optimize_active_cog(req: Request) -> dict[str, Any]:
             codec=_as_text(req.params.get("codec"), "AUTO"),
             effort=_as_text(req.params.get("effort"), "balanced"),
             quality=_as_int(req.params.get("quality"), 80, "quality"),
+            max_z_error=_as_nonneg_float(req.params.get("max_z_error"), 0.0, "max_z_error"),
             blocksize=_as_int(req.params.get("blocksize"), 512, "blocksize"),
             overviews=_as_bool(req.params.get("overviews"), True),
             resampling=_as_text(req.params.get("resampling"), "AUTO"),
@@ -728,6 +761,7 @@ def _cmd_compress_active(req: Request) -> dict[str, Any]:
             zlevel=_as_int(req.params.get("zlevel"), 6, "zlevel"),
             zstd_level=_as_int(req.params.get("zstd_level"), 9, "zstd_level"),
             quality=_as_int(req.params.get("quality"), 85, "quality"),
+            max_z_error=_as_nonneg_float(req.params.get("max_z_error"), 0.0, "max_z_error"),
             predictor=_as_text(req.params.get("predictor"), "auto"),
             tiled=_as_bool(req.params.get("tiled"), True),
             blocksize=_as_int(req.params.get("blocksize"), 512, "blocksize"),

@@ -55,8 +55,8 @@ BYE_GRACE_S = 3
 NOTIFY_MIN_S = 20
 
 MODES = {
-    "cog": dict(label="COG", compressions=("LZW", "DEFLATE", "ZSTD", "JPEG", "WEBP"), suffix="_COG"),
-    "compress": dict(label="GeoTIFF", compressions=("DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP"), suffix="_compressed"),
+    "cog": dict(label="COG", compressions=("LZW", "DEFLATE", "ZSTD", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD"), suffix="_COG"),
+    "compress": dict(label="GeoTIFF", compressions=("DEFLATE", "ZSTD", "LZW", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD"), suffix="_compressed"),
 }
 
 # the interface script comes in parts (web/js/NN-name.js), loaded in order by index.html
@@ -90,13 +90,15 @@ OPTIMIZE  (Create Cloud Optimized GeoTIFF)
   and the byte layout that cloud range requests need (QGIS, ArcGIS Pro,
   GeoServer, S3/Azure, web maps). Optional transforms: resample the pixel
   size, clip to polygons (KML/KMZ/GPKG/SHP/GeoJSON/GML, optional SQL
-  filter) and mask black borders. Auto-route picks a codec per raster, so
-  orthophotos, DEMs and thematic maps can share one batch.
+  filter) and mask black borders. Supports DEFLATE, ZSTD, LZW, JPEG, WebP,
+  and LERC / LERC_DEFLATE / LERC_ZSTD (with MAX_Z_ERROR for DEMs and
+  scientific grids). Auto-route picks a codec per raster, so orthophotos,
+  DEMs and thematic maps can share one batch.
 
 COMPRESS  (Compress GeoTIFF)
   Shrinks GeoTIFFs with exact control over the DEFLATE level (1-9), the ZSTD
-  level (1-22), JPEG/WebP quality and the TIFF predictor, with optional tiles
-  and overviews.
+  level (1-22), JPEG/WebP quality, LERC max error (MAX_Z_ERROR, 0 =
+  lossless) and the TIFF predictor, with optional tiles and overviews.
 
 INSPECT  (Raster Properties & COG Audit)
   Coordinate system, extents, pixel size, ground area, storage, bands, GIS
@@ -636,7 +638,13 @@ class DepsManager:
             info = c.get("info") or {}
             out.append(dict(index=i, kind=c["kind"], python=c["python"], version=info.get("version"),
                             gdal=info.get("gdal"), cog=bool(info.get("cog")), zstd=bool(info.get("zstd")),
-                            webp=bool(info.get("webp")), lerc=bool(info.get("lerc")),
+                            webp=bool(info.get("webp")),
+                            lerc=bool(info.get("lerc")),
+                            lerc_deflate=bool(info.get("lerc_deflate", info.get("lerc"))),
+                            lerc_zstd=bool(info.get("lerc_zstd", info.get("lerc") and info.get("zstd"))),
+                            cog_lerc=bool(info.get("cog_lerc", info.get("cog") and info.get("lerc"))),
+                            cog_lerc_deflate=bool(info.get("cog_lerc_deflate", info.get("cog") and info.get("lerc"))),
+                            cog_lerc_zstd=bool(info.get("cog_lerc_zstd", info.get("cog") and info.get("lerc") and info.get("zstd"))),
                             validator=bool(info.get("validator")), numpy=bool(info.get("numpy")),
                             psutil=info.get("psutil"), pip=bool(info.get("pip")),
                             error=info.get("error") or info.get("gdal_error"), ok=engine.candidate_ok(c),
@@ -791,7 +799,13 @@ class AppState:
         return dict(python=self.engine["python"], kind=self.engine["kind"], version=info.get("version"),
                     gdal=info.get("gdal"), cog=bool(info.get("cog")), zstd=bool(info.get("zstd")),
                     webp=bool(info.get("webp")), cog_webp=bool(info.get("cog_webp")),
-                    lerc=bool(info.get("lerc")), jpeg=bool(info.get("jpeg", True)),
+                    lerc=bool(info.get("lerc")),
+                    lerc_deflate=bool(info.get("lerc_deflate", info.get("lerc"))),
+                    lerc_zstd=bool(info.get("lerc_zstd", info.get("lerc") and info.get("zstd"))),
+                    cog_lerc=bool(info.get("cog_lerc", info.get("cog") and info.get("lerc"))),
+                    cog_lerc_deflate=bool(info.get("cog_lerc_deflate", info.get("cog") and info.get("lerc"))),
+                    cog_lerc_zstd=bool(info.get("cog_lerc_zstd", info.get("cog") and info.get("lerc") and info.get("zstd"))),
+                    jpeg=bool(info.get("jpeg", True)),
                     validator=bool(info.get("validator")), numpy=bool(info.get("numpy")),
                     psutil=info.get("psutil"))
 
@@ -841,6 +855,37 @@ class AppState:
                 raise AppError("{} does not support {} compression.".format(MODES[mode]["label"], comp))
             if comp == "ZSTD" and not info.get("zstd"):
                 raise AppError("ZSTD is not supported by the selected GDAL build.")
+            if comp in ("LERC", "LERC_DEFLATE", "LERC_ZSTD"):
+                if mode == "cog":
+                    lerc_ok_map = {
+                        "LERC": bool(info.get("cog_lerc", info.get("cog") and info.get("lerc"))),
+                        "LERC_DEFLATE": bool(info.get("cog_lerc_deflate", info.get("cog") and info.get("lerc"))),
+                        "LERC_ZSTD": bool(info.get("cog_lerc_zstd", info.get("cog") and info.get("lerc") and info.get("zstd"))),
+                    }
+                else:
+                    lerc_ok_map = {
+                        "LERC": bool(info.get("lerc")),
+                        "LERC_DEFLATE": bool(info.get("lerc_deflate", info.get("lerc"))),
+                        "LERC_ZSTD": bool(info.get("lerc_zstd", info.get("lerc") and info.get("zstd"))),
+                    }
+                if not lerc_ok_map[comp]:
+                    raise AppError(
+                        "{} is not supported by the selected GDAL build (requires liblerc{}).".format(
+                            comp, " and libzstd" if comp == "LERC_ZSTD" else ""
+                        )
+                    )
+                import math
+                raw_mze = cfg.get("max_z_error", 0.0)
+                if raw_mze is None or (isinstance(raw_mze, str) and not raw_mze.strip()):
+                    mze = 0.0
+                else:
+                    try:
+                        mze = float(raw_mze)
+                    except (TypeError, ValueError):
+                        raise AppError("LERC max error must be 0 or greater.")
+                    if not (math.isfinite(mze) and mze >= 0):
+                        raise AppError("LERC max error must be 0 or greater.")
+                cfg["max_z_error"] = mze
         if mode == "cog":
             if not info.get("cog"):
                 raise AppError("The selected GDAL has no COG driver (GDAL 3.1+ needed). Use Compress (GeoTIFF) or another GDAL build.")

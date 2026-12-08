@@ -3,10 +3,10 @@ name=Raster Optimizer
 qgisMinimumVersion=3.34
 qgisMaximumVersion=4.99
 description=Make rasters fast, compact and efficient for web streaming and the desktop: create Cloud Optimized GeoTIFFs (COGs) and compress a variety of raster formats, saving up to 90 percent of storage.
-about=Raster Optimizer makes heavy rasters, such as high-resolution imagery, orthomosaics and DEMs, fast and compact. It adds two tools, in the Processing Toolbox, in the Plugins toolbar and under Raster > Raster Optimizer. Optimize (COG) writes Cloud Optimized GeoTIFFs: tiled and with overviews, they draw quickly at any zoom and stream from cloud storage. Compress (GeoTIFF) writes smaller GeoTIFFs from a variety of raster formats, lossless or lossy, with exact codec levels and TIFF predictor. Auto-route picks a codec for each raster (orthophotos, DEMs, palette and 1-bit maps, RGB + NIR).
-    Each output is written to a temporary file and compared with its source (size, bands, data type, coordinate system, geotransform, NoData) before it is saved; inputs are never overwritten. It uses the GDAL that ships with QGIS; ZSTD and WebP are offered when that build has them. The engine is shared with the Raster Optimizer desktop app.
+about=Raster Optimizer makes heavy rasters, such as high-resolution imagery, orthomosaics and DEMs, fast and compact. It adds two tools, in the Processing Toolbox, in the Plugins toolbar and under Raster > Raster Optimizer. Optimize (COG) writes Cloud Optimized GeoTIFFs: tiled and with overviews, they draw quickly at any zoom and stream from cloud storage. Compress (GeoTIFF) writes smaller GeoTIFFs from a variety of raster formats, lossless (DEFLATE, ZSTD, LZW), LERC / LERC_DEFLATE / LERC_ZSTD (lossless at max error 0, or error-bounded for DEMs and scientific grids), or lossy (JPEG, WebP), with exact codec levels and TIFF predictor. Auto-route picks a codec for each raster (orthophotos, DEMs, palette and 1-bit maps, RGB + NIR).
+    Each output is written to a temporary file and compared with its source (size, bands, data type, coordinate system, geotransform, NoData) before it is saved; inputs are never overwritten. It uses the GDAL that ships with QGIS; ZSTD, WebP and LERC are offered when that build has them. The engine is shared with the Raster Optimizer desktop app.
     Developed with the help of AI coding tools. All code was reviewed and tested, and is maintained, by the author.
-version=1.0.5
+version=1.0.6
 author=Mustafa Mohammedain
 email=mustafazadk@gmail.com
 homepage=https://github.com/MustafaMohammedain/raster_optimizer/tree/main/qgis
@@ -14,11 +14,12 @@ repository=https://github.com/MustafaMohammedain/raster_optimizer
 tracker=https://github.com/MustafaMohammedain/raster_optimizer/issues
 category=Raster
 hasProcessingProvider=yes
-tags=cog,cloud optimized geotiff,geotiff,compression,overviews,raster,gdal,orthophoto,dem,processing
+tags=cog,cloud optimized geotiff,geotiff,compression,overviews,raster,gdal,orthophoto,dem,lerc,processing
 icon=icon.png
 experimental=False
 deprecated=False
-changelog=1.0.5 (2026-12-08) Fix Qt6 compatibility: use the scoped enum type for the "LERC max error per pixel" number field in both tools (QGIS 4 / Qt6).
+changelog=1.0.6 (2026-12-08) Sync version across Desktop app, QGIS plugin, and RustGIS plugin (Desktop Web UI & RustGIS now expose LERC / LERC_DEFLATE / LERC_ZSTD + max_z_error, documentation updated).
+    1.0.5 (2026-12-08) Fix Qt6 compatibility: use the scoped enum type for the "LERC max error per pixel" number field in both tools (QGIS 4 / Qt6).
     1.0.4 (2026-12-08) Add LERC / LERC_DEFLATE / LERC_ZSTD compression (lossless at max error 0, or error-bounded; ideal for DEMs and scientific rasters) with a "LERC max error per pixel" control, in both Optimize (COG) and Compress (GeoTIFF). Set the maintainer email.
     1.0.3 (2026-12-07) Sync version with v1.0.3 release (Desktop Inspect NoData/pixel-size/mask-preview fixes and RustGIS byte-level COG check & plain-text reports).
     1.0.2 (2026-12-07) Sync version with v1.0.2 release; add URL-referenced open-source production test sample catalog (standard + ultra-high-res).

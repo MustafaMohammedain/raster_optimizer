@@ -47,13 +47,15 @@ COG is an OGC standard (version 1.0, 2023). Read more at [cogeo.org](https://cog
 ## What it does
 
 - **Optimize (COG).** Writes Cloud Optimized GeoTIFFs, with the tile size, overviews and codec you
-  choose. Optional steps on the way: resample to a new pixel size, clip to polygons (GeoPackage,
-  Shapefile, KML, GeoJSON and more, with an optional SQL filter), and make pure-black pixels
-  transparent, which removes the black border of many orthophotos.
+  choose: lossless DEFLATE, ZSTD or LZW, LERC / LERC_DEFLATE / LERC_ZSTD (lossless at max error 0,
+  or error-bounded for DEMs and scientific grids), or lossy JPEG or WebP. Optional steps on the way:
+  resample to a new pixel size, clip to polygons (GeoPackage, Shapefile, KML, GeoJSON and more, with
+  an optional SQL filter), and make pure-black pixels transparent, which removes the black border of
+  many orthophotos.
 - **Compress (GeoTIFF).** Writes smaller GeoTIFFs for storage and delivery: lossless DEFLATE, ZSTD or
-  LZW, or lossy JPEG or WebP, with exact levels (DEFLATE 1–9, ZSTD 1–22), quality and TIFF predictor.
-  Tiling and overviews are optional, and a size guard keeps the original when the output would not
-  be smaller.
+  LZW, LERC / LERC_DEFLATE / LERC_ZSTD (`MAX_Z_ERROR`), or lossy JPEG or WebP, with exact levels
+  (DEFLATE 1–9, ZSTD 1–22), quality, max error per pixel and TIFF predictor. Tiling and overviews are
+  optional, and a size guard keeps the original when the output would not be smaller.
 - **Auto-route.** Picks a codec for each raster from its data, so orthophotos, DEMs and thematic maps
   can share one batch:
   - 8-bit RGB, or RGB with alpha → JPEG;
@@ -68,6 +70,8 @@ COG is an OGC standard (version 1.0, 2023). Read more at [cogeo.org](https://cog
   error). A read-speed test times GDAL cache and thread settings on your disk.
 - **QGIS plugin.** Optimize (COG) and Compress (GeoTIFF) inside QGIS, on the same engine: in the
   Processing Toolbox, the Plugins toolbar and the Raster menu. See [qgis/README.md](qgis/README.md).
+- **RustGIS plugin.** Optimize (COG), Compress (GeoTIFF), Inspect & COG Check, and Codec Advisor inside
+  RustGIS Desktop and `rustgis-cli`. See [rustgis/README.md](rustgis/README.md).
 - **Command line.** The same batch tools without the window, for scripts and scheduled jobs.
 
 Inputs can be GeoTIFF or any other raster your GDAL reads, such as ERDAS Imagine (`.img`), ASCII
@@ -122,6 +126,9 @@ python -m rasteropt --cli cog test_samples/usgs_3dep_1m_colorado_noncog_dem_f32.
 
 # Benchmark lossless vs LERC+ZSTD tolerances on sample windows
 python -m rasteropt --cli bench test_samples/usgs_3dep_1m_colorado_noncog_dem_f32.tif --kind trial
+
+# Or write an error-bounded (±0.01 m) LERC+ZSTD COG directly
+python -m rasteropt --cli cog test_samples/usgs_3dep_1m_colorado_noncog_dem_f32.tif -c LERC_ZSTD --max-z-error 0.01
 ```
 
 *Open data attribution: 1.0 cm/px Kråkerøy Kirke orthophoto © Johannes Andersen via OpenAerialMap ([CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)); Contiguous US NLCD 2021 courtesy of USGS / MRLC (U.S. Public Domain, mirrored via `opengeos/datasets`); Colorado 1 m LiDAR DEM courtesy of the [U.S. Geological Survey 3DEP](https://www.usgs.gov/3d-elevation-program) (`CO_SoPlatteRiver_Lot2a_2013`, U.S. Public Domain).*
@@ -150,8 +157,8 @@ python -m rasteropt --cli bench test_samples/usgs_3dep_1m_colorado_noncog_dem_f3
   also run on Linux, where the automated tests run.
 - **Python 3.8 or later** to start the app. A plain Python is enough.
 - **GDAL Python bindings**, in any environment on the same PC: OSGeo4W, QGIS, Conda or Miniforge, or
-  a GDAL wheel. The app finds them on start. Optimize needs GDAL 3.1 or later (the COG driver). ZSTD
-  and WebP are offered when your GDAL build has them; the Advisor also tests LERC.
+  a GDAL wheel. The app finds them on start. Optimize needs GDAL 3.1 or later (the COG driver). ZSTD,
+  WebP and LERC are offered when your GDAL build has them.
 - **For the QGIS plugin:** QGIS 3.34 or later, including QGIS 4. It uses the GDAL that comes with QGIS.
 
 ## Quick start
@@ -195,6 +202,9 @@ python -m rasteropt --cli cog D:\Survey --recursive --auto-route -o D:\COGs
 # Compress a DEM with ZSTD level 6; keep the original if the output is larger
 python -m rasteropt --cli compress D:\DEMs\dem.tif -c ZSTD --level 6 --keep-smaller
 
+# Compress a Float32 DEM to COG with LERC+ZSTD (0.01 m max error; use 0 for lossless)
+python -m rasteropt --cli cog D:\DEMs\dem.tif -c LERC_ZSTD --max-z-error 0.01 -o D:\COGs
+
 # Inspect a raster and check it as a COG
 python -m rasteropt --cli inspect D:\COGs\site_COG.tif
 ```
@@ -236,6 +246,9 @@ rasteropt/               the application package
 qgis/                    the QGIS plugin: Processing tools, toolbar and menu on the same engine
   build_plugin.py        builds the plugin zip (copies the engine in)
   tests/                 the plugin's test, run inside QGIS
+rustgis/                 the RustGIS Desktop & CLI plugin (rasterio + numpy backend)
+  build_plugin.py        builds and validates the .rgplugin package and registry JSON
+  tests/                 the RustGIS plugin tests
 tests/                   unit and GDAL integration tests of the app
 tools/                   synthetic sample generator (make_sample_rasters.py) and URL-based open test sample fetcher (fetch_test_samples.py, sample_rasters.json)
 docs/                    documentation and screenshots

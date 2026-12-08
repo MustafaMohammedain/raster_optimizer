@@ -100,6 +100,12 @@ function fileIssues(inf, path) {
     else if (inf.nbits === 1) iss.push({ lvl: 'err', msg: '1-bit not WebP' });
     else if (inf.bands && ![3, 4].includes(inf.bands)) iss.push({ lvl: 'err', msg: `${inf.bands} bands: no WebP` });
     else if (inf.bands === 4 && !inf.alpha_last) iss.push({ lvl: 'err', msg: 'Band 4 not alpha', tip: nirTip + ' WebP would store it as transparency.' });
+  } else if (LERC.has(comp)) {
+    if (/^C/.test(inf.dtype || '')) iss.push({ lvl: 'err', msg: 'Complex not LERC' });
+    else if (f.mode === 'cog' && inf.nbits === 1) iss.push({ lvl: 'err', msg: '1-bit not LERC COG' });
+    else if (inf.has_color_table && isLercLossy(comp, f.max_z_error)) {
+      iss.push({ lvl: 'warn', msg: 'Palette + lossy LERC', tip: 'Error-bounded LERC can alter class indices in palette maps; set LERC max error to 0 for lossless.' });
+    }
   }
   if (LOSSY.has(comp) && inf.nodata != null && !inf.alpha_last && !iss.some(x => x.lvl === 'err')
       && !(f.mode === 'cog' && f.mask_black)) {
@@ -207,10 +213,11 @@ function queuePlan(f, inf, dr) {
   if (!inf || !inf.ok) return '';
   const codec = S.form.auto_route ? (routedCodecFor(inf) || 'DEFLATE') : S.form.compression;
   const est = estimateBytesForFile(f, inf);
-  const name = codec === 'WEBP' ? 'WebP' : codec;
+  const name = codecLabel(codec);
+  const lossy = LOSSY.has(codec) || isLercLossy(codec, S.form.max_z_error);
   const tip = dr ? 'Measured on a sample of this raster' : 'Rough estimate. Use “Sample Dry-Run” for a closer figure.';
-  if (blockedFile(f, inf)) return `<span class="codec${LOSSY.has(codec) ? ' lossy' : ''}">${esc(name)}</span><span class="est" title="See the status: this raster will not be written with these settings">not written</span>`;
-  return `<span class="codec${LOSSY.has(codec) ? ' lossy' : ''}" title="${LOSSY.has(codec) ? 'Lossy codec' : 'Lossless codec'}">${esc(name)}</span>`
+  if (blockedFile(f, inf)) return `<span class="codec${lossy ? ' lossy' : ''}">${esc(name)}</span><span class="est" title="See the status: this raster will not be written with these settings">not written</span>`;
+  return `<span class="codec${lossy ? ' lossy' : ''}" title="${lossy ? (LERC.has(codec) ? 'Error-bounded lossy LERC codec' : 'Lossy codec') : 'Lossless codec'}">${esc(name)}</span>`
     + (est ? `<span class="est" title="${esc(tip)}">${dr ? '' : '≈ '}${fmtBytes(est)}</span>` : '');
 }
 
@@ -277,7 +284,7 @@ function renderQueue() {
         <div class="q-name"><span class="fc-name" title="${esc(f.path)}">${esc(baseName(f.path))}</span><span class="q-dir" title="${esc(dirName(f.path))}"><bdi>${esc(dirName(f.path) || 'Folder')}</bdi></span></div>
         <div class="q-type">Folder<span>${f.count != null ? `${f.count} raster${f.count === 1 ? '' : 's'}${S.form.recursive ? ', with subfolders' : ''}` : 'Scanning…'}</span></div>
         <div class="q-size r">${f.count != null ? fmtBytes(f.size_bytes) : ''}</div>
-        <div class="q-plan">${S.form.auto_route ? '<span class="codec">Per raster</span>' : `<span class="codec">${esc(S.form.compression === 'WEBP' ? 'WebP' : S.form.compression)}</span>`}</div>
+        <div class="q-plan">${S.form.auto_route ? '<span class="codec">Per raster</span>' : `<span class="codec">${esc(codecLabel(S.form.compression))}</span>`}</div>
         <div class="fc-st">${dirStatus(k, f)}</div>
         <div class="fc-acts"><button class="btn xs ghost icon fc-rm" data-rm="${idx}" type="button" title="Remove from the list" aria-label="Remove ${esc(baseName(f.path))} from the list">${ICON.x}</button><button class="btn xs ghost icon fc-more" data-menu="${idx}" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${esc(baseName(f.path))}">${ICON.more}</button></div>
       </div>`);

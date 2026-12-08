@@ -82,28 +82,33 @@ const PARAM_HELP = {
   },
   compression: {
     title: 'Compression Codec',
-    body: 'Algorithm used to compress raster tiles. Lossless (DEFLATE, ZSTD, LZW) keeps exact pixel values; lossy (JPEG, WebP) gives much smaller 8-bit RGB files but changes pixel values. Advisor measures both on your own raster.',
-    tip: 'Orthophotos: JPEG or WebP. DEM/DSM: ZSTD or DEFLATE. Thematic: DEFLATE.'
+    body: 'Algorithm used to compress raster tiles. Lossless (DEFLATE, ZSTD, LZW) keeps exact pixel values; lossy (JPEG, WebP) gives much smaller 8-bit RGB files; LERC / LERC+DEFLATE / LERC+ZSTD are lossless at max error 0 or error-bounded above 0 for DEMs and scientific rasters. Advisor measures all suitable codecs on your raster.',
+    tip: 'Orthophotos: JPEG or WebP. DEM/DSM: ZSTD, DEFLATE, or LERC+ZSTD. Thematic: DEFLATE.'
   },
   effort: {
     title: 'Compression Level',
-    body: 'Trade-off between encoding speed and output file size for lossless COG codecs (DEFLATE / ZSTD). Pixel values remain 100% identical.',
+    body: 'Trade-off between encoding speed and output file size for DEFLATE, ZSTD, LERC+DEFLATE, and LERC+ZSTD COGs. The lossless stage stays exact.',
     tip: 'Balanced for daily work; Smallest for archives or cloud publishing.'
   },
   zlevel: {
     title: 'DEFLATE Level (1–9)',
-    body: 'Controls zlib compression strength for DEFLATE GeoTIFFs. Higher levels write smaller files more slowly; read speed stays identical.',
+    body: 'Controls zlib compression strength for DEFLATE and LERC+DEFLATE GeoTIFFs. Higher levels write smaller files more slowly; read speed stays identical.',
     tip: 'Recommended: 6 (Balanced) or 9 (Maximum savings).'
   },
   zstd_level: {
     title: 'ZSTD Level (1–22)',
-    body: 'Zstandard lossless compression strength. Levels 3–9 offer strong ratios at very high throughput.',
+    body: 'Zstandard compression strength for ZSTD and LERC+ZSTD GeoTIFFs. Levels 3–9 offer strong ratios at very high throughput.',
     tip: 'Recommended: 6 for everyday DEMs; 12–18 for archival storage.'
   },
   quality: {
     title: 'Lossy Quality (40–100)',
     body: 'Visual fidelity vs. file size for JPEG and WebP imagery. JPEG stores RGB as YCbCr; an alpha band becomes an internal on/off transparency mask (partial transparency is not kept). A 4th band that is not alpha (e.g. NIR) stays a band.',
     tip: 'Recommended: 80–85 for orthophotos.'
+  },
+  max_z_error: {
+    title: 'LERC Max Error (MAX_Z_ERROR)',
+    body: 'Maximum allowed per-pixel error in the raster\'s own units (e.g. 0.01 = 1 cm for a metric DEM). 0 is lossless; LERC uses no TIFF predictor. Note: some readers (e.g. GeoServer\'s default imageio-ext GeoTIFF reader) require the GDAL-backed reader to open LERC files.',
+    tip: 'Use 0 for exact values, or 0.001–0.01 on Float32 DEMs for much smaller files.'
   },
   predictor: {
     title: 'TIFF Predictor',
@@ -178,7 +183,7 @@ const PARAM_HELP = {
   advisor_mode: {
     title: 'Advisor Test Mode',
     body: 'Codec Advisor tries every suitable codec on sample windows and reports size, speed and fidelity (PSNR for 8-bit data, otherwise the largest error). Read Speed converts strips of a large raster with different GDAL cache and thread settings and times them.',
-    tip: 'Use Codecs when deciding between ZSTD, DEFLATE, JPEG and WebP.'
+    tip: 'Use Codecs when deciding between ZSTD, DEFLATE, LERC+ZSTD, JPEG and WebP.'
   },
   advisor_sample: {
     title: 'Sample Window Size',
@@ -215,6 +220,7 @@ const DEFAULT_FORM = {
   zlevel: 6,
   zstd_level: 6,
   jpeg_quality: 80,
+  max_z_error: 0,
   predictor: 'auto',
   tiled: true,
   blocksize: 512,
@@ -270,9 +276,15 @@ const COMP_HINTS = {
   LZW: 'Lossless · legacy',
   JPEG: 'Lossy · 8-bit RGB/RGBA',
   WEBP: 'Lossy · native alpha',
+  LERC: 'Lossless at 0 · error-bounded',
+  LERC_DEFLATE: 'LERC + DEFLATE · scientific/DEM',
+  LERC_ZSTD: 'LERC + ZSTD · scientific/DEM',
 };
 
 const LOSSY = new Set(['JPEG', 'WEBP']);
+const LERC = new Set(['LERC', 'LERC_DEFLATE', 'LERC_ZSTD']);
+const codecLabel = c => ({ WEBP: 'WebP', LERC_DEFLATE: 'LERC+DEFLATE', LERC_ZSTD: 'LERC+ZSTD' }[c] || c);
+const isLercLossy = (comp, mze) => LERC.has(comp) && Number(mze || 0) > 0;
 
 const RAMPS = {
   terrain: [[0,18,64,132],[.18,34,126,158],[.36,84,174,104],[.56,216,204,116],[.78,178,124,84],[1,248,248,252]],

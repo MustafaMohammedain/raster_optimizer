@@ -20,7 +20,7 @@ function renderEnginePill() {
   }
   ban.hidden = true;
   b.className = 'eng ok';
-  const caps = [S.engine.cog && 'COG', S.engine.zstd && 'ZSTD', (S.engine.webp || S.engine.cog_webp) && 'WebP'].filter(Boolean).join(' ');
+  const caps = [S.engine.cog && 'COG', S.engine.zstd && 'ZSTD', (S.engine.webp || S.engine.cog_webp) && 'WebP', (S.engine.lerc || S.engine.cog_lerc) && 'LERC'].filter(Boolean).join(' ');
   lbl.innerHTML = `GDAL ${esc(S.engine.gdal)}<span class="caps">${esc(caps)}</span>`;
 }
 
