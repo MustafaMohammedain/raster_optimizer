@@ -3,7 +3,10 @@
 All notable changes to Raster Optimizer and its QGIS plugin. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.0.4 — 2026-12-08
+
+### QGIS plugin
+- **Fixed required metadata:** set the maintainer `email` (was empty) so the plugin passes plugins.qgis.org validation.
 
 ### Shared engine, CLI & QGIS plugin
 - **LERC / LERC_DEFLATE / LERC_ZSTD are now writable codecs:** the Compress (GeoTIFF) and Optimize (COG) engines can emit the LERC codec family, controlled by a new **`max_z_error`** parameter (`0` = lossless; e.g. `0.01` = 1 cm for metric DEMs). LERC carries no TIFF predictor; `LERC_DEFLATE` / `LERC_ZSTD` add a second lossless pass tuned by the DEFLATE / ZSTD level. Overviews are compressed to match (`OVERVIEW_COMPRESS` + `MAX_Z_ERROR_OVERVIEW` for COG, `MAX_Z_ERROR_OVERVIEW` for GeoTIFF). Availability is checked against the active GDAL build (needs liblerc, plus libzstd for `LERC_ZSTD`). Exposed as new codec choices and a `--max-z-error` flag in the CLI, and as new **Codec** entries plus a **LERC max error per pixel** field in both QGIS algorithms. Auto-route is intentionally unchanged (floats stay on ZSTD/DEFLATE) for maximum reader compatibility — LERC is opt-in. Note: some readers (e.g. GeoServer's default imageio-ext GeoTIFF reader) need the GDAL-backed reader to open LERC files.
