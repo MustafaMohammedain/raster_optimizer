@@ -3,6 +3,11 @@
 All notable changes to Raster Optimizer and its QGIS plugin. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 1.0.5 — 2026-12-08
+
+### QGIS plugin
+- **Qt6 compatibility fix:** the "LERC max error per pixel" number field in both *Optimize (COG)* and *Compress (GeoTIFF)* now uses the scoped enum type (via a `double_type()` helper mirroring `integer_type()`) instead of the unscoped `QgsProcessingParameterNumber.Double`, which `plugins.qgis.org`'s Qt6 checker flagged. Works on both QGIS 3.34 (Qt5) and QGIS 4 (Qt6).
+
 ## 1.0.4 — 2026-12-08
 
 ### QGIS plugin

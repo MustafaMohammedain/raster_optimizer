@@ -35,6 +35,11 @@ def integer_type():
     return pnt.Integer if pnt is not None else QgsProcessingParameterNumber.Type.Integer
 
 
+def double_type():
+    pnt = getattr(Qgis, "ProcessingNumberParameterType", None)
+    return pnt.Double if pnt is not None else QgsProcessingParameterNumber.Type.Double
+
+
 def folder_behavior():
     pfb = getattr(Qgis, "ProcessingFileParameterBehavior", None)
     return pfb.Folder if pfb is not None else QgsProcessingParameterFile.Behavior.Folder

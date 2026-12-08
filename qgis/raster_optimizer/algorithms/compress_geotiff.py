@@ -3,7 +3,7 @@ from qgis.core import (QgsProcessingParameterBoolean, QgsProcessingParameterEnum
                        QgsProcessingParameterNumber)
 
 from ..engine import compress
-from .base import BLOCKSIZES, FOLDER_TYPES, EngineAlgorithm, advanced, integer_type
+from .base import BLOCKSIZES, FOLDER_TYPES, EngineAlgorithm, advanced, double_type, integer_type
 
 CODECS = [("AUTO", "Auto-route (a codec for each raster, by its data type)"),
           ("DEFLATE", "DEFLATE (lossless)"), ("ZSTD", "ZSTD (lossless, fast)"), ("LZW", "LZW (lossless)"),
@@ -65,7 +65,7 @@ class CompressGeoTiff(EngineAlgorithm):
                                                        minValue=1, maxValue=100))
         self.addParameter(QgsProcessingParameterNumber(
             self.MAX_Z_ERROR, "LERC max error per pixel (0 = lossless)",
-            QgsProcessingParameterNumber.Double, 0.0, minValue=0.0))
+            double_type(), 0.0, minValue=0.0))
         self.addParameter(QgsProcessingParameterEnum(self.PREDICTOR, "Predictor (DEFLATE, ZSTD, LZW)",
                                                      [t for _, t in PREDICTORS], defaultValue=0))
         self.addParameter(QgsProcessingParameterBoolean(self.TILED, "Tiled", True))
